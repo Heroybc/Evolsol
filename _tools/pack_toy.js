@@ -5,10 +5,13 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 
 const RUNTIME = ['index.html', 'styles.css', 'assets'];
+// 音乐只发循环版；-full 是完整版，留在仓库里备播，不进包（省约 2.8MB）
+const SKIP = /-full\.mp3$/i;
 const FORBIDDEN = ['.git', 'node_modules', '__MACOSX', '.DS_Store', 'toy.yaml', 'package.json'];
 
 function rmrf(p) { if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true }); }
 function copy(src, dst) {
+  if (SKIP.test(src)) return;
   const st = fs.statSync(src);
   if (st.isDirectory()) {
     fs.mkdirSync(dst, { recursive: true });

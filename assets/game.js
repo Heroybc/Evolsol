@@ -250,6 +250,7 @@
     S.phaseRule = S.phaseLabel === '朔' ? S.mystery.shuo : S.mystery.wang;
     S.aiGuess = S.phaseRule;
     log('你改判了朔望。没有人看见。', 'warn');
+    if (window.FX) FX.play('swap');
     renderAll(); renderActions();
   }
 
@@ -1005,6 +1006,7 @@
   }
 
   function enterGame() {
+    if (window.FX) FX.play('enter');
     // 登峰 · 衍时纪：走独立的闯关流程
     if (selectedMode === 3) {
       if (window.Rogue) {
@@ -1803,6 +1805,7 @@
     const m = $('modal');
     m.style.display = 'flex';
     m.innerHTML = '';
+    if (window.FX) FX.play('ui_open');
     const box = document.createElement('div'); box.className = 'mbox';
     const h = document.createElement('h2'); h.textContent = title;
     const body = document.createElement('div'); body.className = 'mbody'; body.innerHTML = bodyHtml;
@@ -1815,7 +1818,12 @@
     box.appendChild(h); box.appendChild(body); box.appendChild(foot);
     m.appendChild(box);
   }
-  function closeModal() { const m = $('modal'); m.style.display = 'none'; m.innerHTML = ''; }
+  function closeModal() {
+    const m = $('modal');
+    const wasOpen = m.style.display !== 'none';
+    m.style.display = 'none'; m.innerHTML = '';
+    if (wasOpen && window.FX) FX.play('ui_close');
+  }
 
   // ============================== 启动 ==============================
   window.addEventListener('DOMContentLoaded', function () {
@@ -1826,6 +1834,7 @@
       roOpen = !roOpen;
       applyReadoutState();
       if (S) renderReadout();
+      if (window.FX) FX.play('ui_toggle');
     };
     $('rulesBtn').onclick = function () { showRules(); };
     $('histBtn').onclick = function () { showHistory(); };
@@ -1840,15 +1849,37 @@
     if ($('menuEnterBtn')) $('menuEnterBtn').onclick = enterGame;
     if ($('menuStoryBtn')) $('menuStoryBtn').onclick = function () { showComic(null); };
     if ($('storyBtn')) $('storyBtn').onclick = function () { showComic(null); };
-    if ($('muteBtn') && window.FX) {
-      const mb = $('muteBtn');
-      mb.textContent = FX.isMuted() ? '🔇' : '🔊';
-      mb.onclick = function () {
+    // 静音开关：顶栏与开始页两处，状态共用 FX 里的 sw_mute
+    function bindMute(btn) {
+      if (!btn || !window.FX) return;
+      const paint = function () {
+        btn.innerHTML = FX.muteIcon(FX.isMuted());
+        btn.title = FX.isMuted() ? '音效：已关闭（点击打开）' : '音效：开（点击关闭）';
+      };
+      btn.onclick = function () {
         FX.setMuted(!FX.isMuted());
-        mb.textContent = FX.isMuted() ? '🔇' : '🔊';
+        paint();
         if (!FX.isMuted()) FX.play('click');
       };
+      paint();
     }
+    // 背景音乐：0 关 → 1 月升 → 2 登临 → 0；菜单里连曲名一起显示
+    function bindMusic(btn, withName) {
+      if (!btn || !window.Music) return;
+      const paint = function () {
+        const st = Music.state();
+        btn.innerHTML = Music.icon(st) +
+          (withName ? '<span class="mname">' + (st ? Music.name(st) : '音乐') + '</span>' : '');
+        btn.title = Music.title(st);
+        if (st) btn.classList.add('on'); else btn.classList.remove('on');
+      };
+      btn.onclick = function () { Music.cycle(); paint(); };
+      paint();
+    }
+    bindMute($('muteBtn'));
+    bindMute($('menuMuteBtn'));
+    bindMusic($('musicBtn'), false);
+    bindMusic($('menuMusicBtn'), true);
   });
 
   // 供无头测试使用
@@ -1858,6 +1889,7 @@
     act: act,
     step: step,
     modal: modal,
+    closeModal: closeModal,
     rulesHtml: rulesHtml,
     showHistory: showHistory,
     showDeck: showDeck,

@@ -579,7 +579,7 @@
   function toggleSel(i) {
     if (!B || B.done || B.locked) return;
     const at = B.sel.indexOf(i);
-    if (at >= 0) B.sel.splice(at, 1);
+    if (at >= 0) { B.sel.splice(at, 1); fx('ui_toggle'); }
     else if (B.sel.length < 5) { B.sel.push(i); fx('click'); liftAt = i; }
     else { renderLog('一次最多打 5 张。'); return; }
     render();
@@ -765,7 +765,7 @@
     if (!def) return;
     if (R.jokers.length >= R.jokerMax) { renderLog('节令牌已经带满（上限 ' + R.jokerMax + ' 张），先卖掉一张。'); return; }
     const cost = jokerCost(def);
-    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); return; }
+    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); fx('error'); return; }
     R.coins -= cost;
     R.jokers.push({ def: def, cost: cost });
     SHOP.jokers[i] = null;
@@ -808,7 +808,7 @@
     const t = SHOP.talismans[i];
     if (!t) return;
     const cost = scaleCost(t.cost);
-    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); return; }
+    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); fx('error'); return; }
     if (!B) return;
     R.coins -= cost;
     SHOP.talismans[i] = null;
@@ -829,7 +829,7 @@
     const v = SHOP.voucher;
     if (!v) return;
     const cost = scaleCost(v.cost);
-    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); return; }
+    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); fx('error'); return; }
     R.coins -= cost;
     R.vouchers.push(v.id);
     v.apply(R);
@@ -850,7 +850,7 @@
     const lv = R.up[name] || 0;
     if (lv >= UP_MAX) return;
     const cost = upCost(name);
-    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); return; }
+    if (R.coins < cost) { renderLog('金币不够（需要 ' + cost + '）。'); fx('error'); return; }
     R.coins -= cost;
     R.up[name] = lv + 1;
     SHOP.upgrades = SHOP.upgrades.filter(x => x !== name);
@@ -1222,6 +1222,7 @@
     if (!m) return;
     m.style.display = 'flex';
     m.innerHTML = '';
+    fx('ui_open');
     const box = document.createElement('div'); box.className = 'mbox';
     const h = document.createElement('h2'); h.textContent = title;
     const body = document.createElement('div'); body.className = 'mbody'; body.innerHTML = bodyHtml;
@@ -1261,7 +1262,11 @@
 
   function closePanel() {
     const m = $('rOverlay');
-    if (m) { m.style.display = 'none'; m.innerHTML = ''; }
+    if (m) {
+      const wasOpen = m.style.display !== 'none';
+      m.style.display = 'none'; m.innerHTML = '';
+      if (wasOpen) fx('ui_close');
+    }
     panelKind = null;
   }
 
@@ -1415,12 +1420,27 @@
     };
     if ($('rMuteBtn') && window.FX) {
       const mb = $('rMuteBtn');
-      mb.textContent = FX.isMuted() ? '🔇' : '🔊';
+      const paint = function () {
+        mb.innerHTML = FX.muteIcon(FX.isMuted());
+        mb.title = FX.isMuted() ? '音效：已关闭（点击打开）' : '音效：开（点击关闭）';
+      };
       mb.onclick = function () {
         FX.setMuted(!FX.isMuted());
-        mb.textContent = FX.isMuted() ? '🔇' : '🔊';
+        paint();
         if (!FX.isMuted()) FX.play('click');
       };
+      paint();
+    }
+    if ($('rMusicBtn') && window.Music) {
+      const mb = $('rMusicBtn');
+      const paint = function () {
+        const st = Music.state();
+        mb.innerHTML = Music.icon(st);
+        mb.title = Music.title(st);
+        if (st) mb.classList.add('on'); else mb.classList.remove('on');
+      };
+      mb.onclick = function () { Music.cycle(); paint(); };
+      paint();
     }
   }
   if (typeof document !== 'undefined' && document.addEventListener) {

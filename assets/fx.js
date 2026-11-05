@@ -1,5 +1,7 @@
 /* 《衍时纪 · 朔望》—— 音效与特效层
  * 音效：Web Audio 实时合成，零音频文件，离线 / file:// / Toy 均可用
+ *   · 事件音（发牌 / 月相 / 摊牌 / 输赢…）由各处显式调用
+ *   · 交互音（按钮 / 模式卡 / 弹层 / 折叠 / 下拉）走全局委托，新按钮自动带声
  * 特效：DOM 粒子与动画，事件驱动（只在事件发生处触发，不随重渲染重复播放）
  * 挂载到 window.FX；所有接口在缺少 DOM / AudioContext 的环境下静默降级
  */
@@ -94,8 +96,58 @@
     bust: () => { tone({ f: 220, d: 0.42, type: 'sawtooth', v: 0.18, slide: 52 }); noise({ d: 0.3, v: 0.14, fq: 280, t: 0.04 }); },
     phase: () => { tone({ f: 262, d: 1.3, type: 'sine', v: 0.28, attack: 0.01 }); tone({ f: 524, d: 1.1, type: 'sine', v: 0.13 }); tone({ f: 786, d: 0.9, type: 'sine', v: 0.07 }); },
     achieve: () => { [880, 1109, 1319, 1760].forEach((f, i) => tone({ f: f, d: 0.12, type: 'sine', v: 0.15, t: i * 0.07 })); },
-    pot: () => tone({ f: 1175, d: 0.06, type: 'triangle', v: 0.12 })
+    pot: () => tone({ f: 1175, d: 0.06, type: 'triangle', v: 0.12 }),
+
+    // —— 交互层：只做「触感」，音量压得低，绝不抢事件音 ——
+    // 玉磬轻击：按钮按下
+    ui_click: () => { tone({ f: 1047, d: 0.045, type: 'sine', v: 0.055 }); tone({ f: 1568, d: 0.03, type: 'sine', v: 0.022 }); },
+    // 选中：两声拨弦上行
+    ui_select: () => { tone({ f: 659, d: 0.10, type: 'triangle', v: 0.10 }); tone({ f: 880, d: 0.13, type: 'triangle', v: 0.085, t: 0.07 }); },
+    // 展开弹层：纸页 + 一点空气感
+    ui_open: () => { noise({ d: 0.13, v: 0.07, fq: 3200, slideFq: 900, q: 0.7 }); tone({ f: 196, d: 0.18, type: 'sine', v: 0.05 }); },
+    // 收起弹层：方向相反，收得更快
+    ui_close: () => { noise({ d: 0.11, v: 0.055, fq: 900, slideFq: 2400, q: 0.7 }); tone({ f: 392, d: 0.12, type: 'sine', v: 0.045, slide: 262 }); },
+    // 折叠 / 翻页：竹木短音
+    ui_toggle: () => { tone({ f: 520, d: 0.05, type: 'triangle', v: 0.07 }); tone({ f: 1040, d: 0.035, type: 'sine', v: 0.03 }); },
+    // 进入牌局：三音上行 + 低频托底
+    enter: () => { [523, 659, 784].forEach((f, i) => tone({ f: f, d: 0.14, type: 'triangle', v: 0.11, t: i * 0.08 })); tone({ f: 131, d: 0.5, type: 'sine', v: 0.10 }); },
+    // 改判朔望：泛音上滑，像月相被拨动
+    swap: () => { tone({ f: 330, d: 0.45, type: 'sine', v: 0.10, slide: 1320 }); tone({ f: 660, d: 0.35, type: 'sine', v: 0.05, slide: 1980, t: 0.05 }); },
+    // 不可用 / 差钱：低闷两声，不用方波免得刺耳
+    error: () => { tone({ f: 196, d: 0.09, type: 'triangle', v: 0.09 }); tone({ f: 165, d: 0.13, type: 'triangle', v: 0.08, t: 0.07 }); }
   };
+
+  // ============================== 交互音（全局委托） ==============================
+  // 按钮、模式卡、可点术语自动带声，之后新加的按钮不必逐个挂。
+  // 想换成别的音：给元素加 data-snd="coin"；想静音：data-snd="none"。
+  function sndOf(el) {
+    if (!el || !el.getAttribute) return null;
+    const attr = el.getAttribute('data-snd');
+    if (attr) return attr === 'none' ? null : attr;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    if (cls.indexOf('mode-card') >= 0) return 'ui_select';
+    if ((el.tagName || '').toUpperCase() === 'BUTTON') return 'ui_click';
+    if (cls.indexOf('linkable') >= 0) return 'ui_click';
+    return null;
+  }
+
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    // 捕获阶段先响，让「按下」的声音早于事件本身的声音（如梭哈的和弦）
+    document.addEventListener('click', function (e) {
+      if (muted) return;
+      let el = e && e.target;
+      if (!el) return;
+      if (typeof el.closest === 'function') el = el.closest('[data-snd],.mode-card,button,.linkable');
+      const n = sndOf(el);
+      if (n) play(n);
+    }, true);
+    // 人数下拉之类的原生控件
+    document.addEventListener('change', function (e) {
+      if (muted) return;
+      const t = e && e.target;
+      if (t && (t.tagName || '').toUpperCase() === 'SELECT') play('ui_click');
+    }, true);
+  }
 
   function play(name, arg) {
     if (muted) return;
@@ -206,8 +258,19 @@
     raf(frame);
   }
 
-  function setMuted(m) {
-    muted = !!m;
+  /* 音效开关图标：线描喇叭，跟界面细描边一致（比 emoji 清晰、不受系统字体影响） */
+  const ICON_SVG = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+    'stroke-linecap="round" stroke-linejoin="round"';
+  const SPK = '<path d="M4.2 9.4v5.2h3.5l4.6 3.8V5.6L7.7 9.4H4.2z"/>';
+
+  function muteIcon(m) {
+    return '<svg class="ico" ' + ICON_SVG + '>' + SPK +
+      (m ? '<path d="M16.2 9.6l5 4.8"/><path d="M21.2 9.6l-5 4.8"/>'
+        : '<path d="M15.8 9.2a4.2 4.2 0 010 5.6"/><path d="M18.4 6.8a7.8 7.8 0 010 10.4"/>') +
+      '</svg>';
+  }
+
+  function setMuted(m) {    muted = !!m;
     try { localStorage.setItem('sw_mute', m ? '1' : '0'); } catch (e) { }
     if (m && ctx) { try { ctx.suspend(); } catch (e) { } }
     else if (!m && ctx) { try { ctx.resume(); } catch (e) { } }
@@ -222,6 +285,7 @@
     stagger: stagger,
     countUp: countUp,
     setMuted: setMuted,
+    muteIcon: muteIcon,
     isMuted: function () { return muted; }
   };
 })();

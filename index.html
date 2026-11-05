@@ -13,6 +13,8 @@
     <div class="menu-top">
       <button id="menuAchBtn" class="btn">成就</button>
       <button id="menuReportBtn" class="btn">战绩</button>
+      <button id="menuMuteBtn" class="btn icon" type="button" title="音效开关">🔊</button>
+      <button id="menuMusicBtn" class="btn icon wide" type="button" title="背景音乐">♪</button>
     </div>
     <header class="menu-head">
       <h1>🌙 衍时纪 · 朔望月 🌕</h1>
@@ -44,7 +46,8 @@
       <button id="deckBtn" class="btn tiny">牌库</button>
       <button id="storyBtn" class="btn tiny">故事</button>
       <button id="rulesBtn" class="btn tiny">规则</button>
-      <button id="muteBtn" class="btn tiny ghost" title="音效开关">🔊</button>
+      <button id="muteBtn" class="btn tiny ghost icon" title="音效开关">🔊</button>
+      <button id="musicBtn" class="btn tiny ghost icon" title="背景音乐">♪</button>
       <button id="quitBtn" class="btn tiny ghost">退出</button>
     </header>
 
@@ -63,7 +66,7 @@
     </div>
 
     <div id="readout" class="collapsed">
-      <button id="roToggle" class="ro-toggle" type="button">算分明细 ▸</button>
+      <button id="roToggle" class="ro-toggle" type="button" data-snd="none">算分明细 ▸</button>
       <div id="roBody"></div>
     </div>
     <div id="actions"></div>
@@ -81,7 +84,8 @@
         <button id="rAchBtn" class="btn tiny">成就</button>
         <button id="rRankBtn" class="btn tiny">排行</button>
         <button id="rRulesBtn" class="btn tiny">规则</button>
-        <button id="rMuteBtn" class="btn tiny ghost" title="音效开关">🔊</button>
+        <button id="rMuteBtn" class="btn tiny ghost icon" title="音效开关">🔊</button>
+        <button id="rMusicBtn" class="btn tiny ghost icon" title="背景音乐">♪</button>
         <button id="rQuitBtn" class="btn tiny ghost">退出</button>
       </span>
     </header>
@@ -102,6 +106,7 @@
 <script src="assets/data.js"></script>
 <script src="assets/engine.js"></script>
 <script src="assets/fx.js"></script>
+<script src="assets/music.js"></script>
 <script src="assets/toy.js"></script>
 <script src="assets/ach.js"></script>
 <script src="assets/replay.js"></script>

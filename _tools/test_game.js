@@ -6,12 +6,29 @@ function makeEl(tag) {
   const el = {
     tagName: tag, style: {}, children: [], _html: '', textContent: '',
     disabled: false, scrollTop: 0, scrollHeight: 0, onclick: null,
-    value: '3', className: '', id: '', title: '',
+    value: '3', className: '', id: '', title: '', _parent: null, _attrs: {},
     set innerHTML(v) { this._html = v; this.children = []; },
     get innerHTML() { return this._html; },
-    appendChild(c) { this.children.push(c); return c; },
+    appendChild(c) { if (c && typeof c === 'object') c._parent = el; this.children.push(c); return c; },
     insertAdjacentHTML(p, h) { this._html += h; },
-    addEventListener() {}, querySelector() { return null; },
+    addEventListener() {},
+    setAttribute(k, v) { el._attrs[k] = String(v); },
+    getAttribute(k) { return k in el._attrs ? el._attrs[k] : null; },
+    querySelector() { return null; },
+    // 够测试用的 closest：支持 tag / .class / [attr] 及其组合选择器
+    closest(sel) {
+      const parts = String(sel || '').split(',').map(s => s.trim()).filter(Boolean);
+      let n = el;
+      while (n) {
+        for (const p of parts) {
+          if (p === 'button' && String(n.tagName || '').toLowerCase() === 'button') return n;
+          if (p[0] === '.' && String(n.className || '').split(/\s+/).indexOf(p.slice(1)) >= 0) return n;
+          if (p[0] === '[' && n._attrs && n._attrs[p.slice(1, -1).split('=')[0]]) return n;
+        }
+        n = n._parent;
+      }
+      return null;
+    },
     getBoundingClientRect() { return { width: 0, height: 0 }; },
     classList: {
       add(c) {
@@ -33,9 +50,11 @@ function makeEl(tag) {
 const els = {};
 const documentStub = {
   body: makeEl('body'),
+  _ls: {},
   getElementById(id) { return els[id] || (els[id] = makeEl('div')); },
   createElement(tag) { return makeEl(tag); },
-  addEventListener() {}
+  addEventListener(type, fn) { (this._ls[type] = this._ls[type] || []).push(fn); },
+  removeEventListener() {}
 };
 const timers = [];
 function setTimeoutStub(fn) { timers.push(fn); return timers.length; }
@@ -64,6 +83,7 @@ function load(f) {
 load('assets/data.js');
 load('assets/engine.js');
 load('assets/fx.js');
+load('assets/music.js');
 load('assets/toy.js');
 load('assets/ach.js');
 load('assets/replay.js');
@@ -422,9 +442,116 @@ console.log('\n[7.5] 音效与特效层');
   ok(guarded >= 10, 'game.js 所有 FX 调用均以 window.FX 判空（' + guarded + ' 处）');
   ok(gjs.includes("FX.play('deal')") && gjs.includes("FX.play('phase')") && gjs.includes("FX.play('bust')") &&
      gjs.includes("FX.play('win')") && gjs.includes("sound: 'combo'"), '发牌 / 月相 / 爆点 / 胜利 / combo 均已挂音效');
+
+  // 交互层：按钮 / 模式卡 / 弹层 / 折叠 / 下拉
+  ok(fx.includes('ui_click') && fx.includes('ui_select') && fx.includes('ui_open') &&
+     fx.includes('ui_close') && fx.includes('ui_toggle'), '交互音色齐备：点击 / 选中 / 展开 / 收起 / 折叠');
+  ok(/document\.addEventListener\('click'/.test(fx) && fx.includes('closest(') && fx.includes('sndOf'),
+     '交互音走全局委托（按钮 / 模式卡 / 可点术语自动带声）');
+  ok(fx.includes("data-snd") && fx.includes("'none'"), '支持 data-snd 覆盖音色或静音');
+  ok(/function modal\([\s\S]{0,300}FX\.play\('ui_open'\)/.test(gjs), '弹层打开有音效');
+  ok(/function closeModal\([\s\S]{0,320}FX\.play\('ui_close'\)/.test(gjs), '弹层关闭有音效（且仅在开着时响）');
+  ok(gjs.includes("FX.play('ui_toggle')"), '算分明细折叠有音效');
+  ok(gjs.includes("FX.play('enter')"), '进入牌局有开场音');
+  ok(html.includes('id="menuMuteBtn"'), '开始页也能开关音效');
+  const rjs = fs.readFileSync(path.join(ROOT, 'assets', 'rogue.js'), 'utf8');
+  ok(rjs.includes("fx('ui_open')") && rjs.includes("fx('ui_close')"), '闯关面板开关有音效');
 }
 
-console.log('\n[7.6] 菜单：故事按钮只属于「经典 · 朔望月」');
+console.log('\n[7.55] 背景音乐：两首循环曲 + 点按循环切换');
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const pack = fs.readFileSync(path.join(ROOT, '_tools', 'pack_toy.js'), 'utf8');
+  const M = window.Music;
+  ok(html.includes('assets/music.js'), 'index.html 引入了 music.js');
+  ok(typeof M === 'object' && typeof M.cycle === 'function', 'Music 已挂载');
+  ok(M.TRACKS.length === 2, '两首曲子');
+  ok(M.TRACKS.map(t => t.name).join(',') === '月升,登临', '曲名：月升 / 登临');
+  ok(M.TRACKS.every(t => fs.existsSync(path.join(ROOT, t.file))), '两首 mp3 都在 assets/audio 下');
+  ok(html.includes('id="menuMusicBtn"') && html.includes('id="musicBtn"') && html.includes('id="rMusicBtn"'),
+     '开始页 / 对局 / 闯关三处都有音乐按钮');
+
+  // 0 = 关，点一下 0 → 1 → 2 → 0
+  localStorage.removeItem('sw_music');
+  const seq = [M.state()];
+  for (let i = 0; i < 3; i++) seq.push(M.cycle());
+  ok(seq.join('→') === '0→1→2→0', '点按顺序：关 → 月升 → 登临 → 关（' + seq.join('→') + '）');
+  ok(localStorage.getItem('sw_music') === '0', '选择写进 localStorage（sw_music）');
+  M.cycle();
+  ok(M.name(M.state()) === '月升' && /月升/.test(M.title(M.state())), '按钮文案带当前曲名');
+  localStorage.removeItem('sw_music');
+
+  ok(/-full\\.mp3/.test(pack), '打包时排除 -full.mp3 完整版（只发循环版）');
+}
+
+console.log('\n[7.6] 交互音真的会响（假 AudioContext 数调用）');
+{
+  // 装一个会计数的 AudioContext，看点击到底有没有发出振荡器
+  const stat = { osc: 0, noise: 0 };
+  const ramp = () => ({
+    setValueAtTime() { return this; }, exponentialRampToValueAtTime() { return this; },
+    linearRampToValueAtTime() { return this; }
+  });
+  const node = (extra) => Object.assign({ connect() { return this; }, disconnect() { } }, extra);
+  function AC() {
+    this.currentTime = 0; this.sampleRate = 8000; this.state = 'running';
+    this.destination = node();
+    this.resume = function () { this.state = 'running'; };
+    this.createGain = () => node({ gain: { value: 0, setValueAtTime() { }, exponentialRampToValueAtTime() { } } });
+    this.createOscillator = () => node({ type: '', frequency: ramp(), start() { stat.osc++; }, stop() { } });
+    this.createBuffer = (ch, len) => ({ getChannelData: () => new Float32Array(len) });
+    this.createBufferSource = () => node({ buffer: null, start() { stat.noise++; }, stop() { } });
+    this.createBiquadFilter = () => node({ type: '', frequency: ramp(), Q: { value: 0 } });
+  }
+  global.AudioContext = AC; window.webkitAudioContext = AC;
+  const reset = () => { stat.osc = 0; stat.noise = 0; };
+  const click = (target) => (documentStub._ls['click'] || []).forEach(fn => fn({ target }));
+  const change = (target) => (documentStub._ls['change'] || []).forEach(fn => fn({ target }));
+
+  window.FX.setMuted(false);
+  els['modal'] = makeEl('div'); els['modal'].style.display = 'none';
+
+  ok((documentStub._ls['click'] || []).length > 0, '点击委托已注册到 document');
+
+  reset();
+  const btn = makeEl('button');
+  click(btn);
+  ok(stat.osc > 0, '点按钮出声（振荡器 ' + stat.osc + ' 个）');
+
+  reset();
+  const none = makeEl('button'); none.setAttribute('data-snd', 'none');
+  click(none);
+  ok(stat.osc === 0, 'data-snd="none" 的按钮静音');
+
+  reset();
+  const mc = makeEl('div'); mc.className = 'mode-card';
+  click(mc);
+  ok(stat.osc >= 2, '点模式卡发「选中」双音（振荡器 ' + stat.osc + ' 个）');
+
+  reset();
+  change({ tagName: 'SELECT' });
+  ok(stat.osc > 0, '切换人数下拉出声');
+
+  reset();
+  G.modal('测试', '<p>x</p>', []);
+  ok(stat.osc > 0, '弹层打开出声（振荡器 ' + stat.osc + ' 个）');
+
+  reset();
+  G.closeModal();
+  ok(stat.osc > 0, '弹层关闭出声（振荡器 ' + stat.osc + ' 个）');
+
+  reset();
+  G.closeModal();
+  ok(stat.osc === 0, '弹层本来就没开时不发声');
+
+  reset();
+  window.FX.setMuted(true);
+  click(btn);
+  ok(stat.osc === 0, '静音后点击不出声');
+  window.FX.setMuted(false);
+}
+
+console.log('\n[7.7] 菜单：故事按钮只属于「经典 · 朔望月」');
 {
   els['menuGrid'] = makeEl('div');
   els['menuEnterBtn'] = makeEl('button');

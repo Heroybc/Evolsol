@@ -5,6 +5,9 @@
 dist/
 yanshiji-shuowang-toy.zip
 
+# 音乐的完整版（-full）：只有循环版进游戏和发布包，完整版留在本地备播
+assets/audio/*-full.mp3
+
 # Screenshots and temporary browser profiles
 _tools/_shots/
 _tools/_edge-profile*/
