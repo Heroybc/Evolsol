@@ -425,7 +425,7 @@ h1,h2,h3,.modename,.card .c-head{
 /* 音效 / 音乐：线描图标按钮（图标走 currentColor，随按钮配色走） */
 .btn.icon{display:inline-flex;align-items:center;justify-content:center;gap:6px;
   padding:0 10px;min-width:38px;height:33px;border-radius:10px}
-.btn.icon .ico{width:17px;height:17px;display:block;flex:0 0 auto}
+.btn.icon .ico{width:18px;height:18px;display:block;flex:0 0 auto}
 .btn.icon .mnum{font-style:normal;font-size:.72rem;font-weight:700;line-height:1;opacity:.8}
 .btn.icon .mname{font-size:.82rem;letter-spacing:.12em;line-height:1}
 .btn.icon:not(.on) .ico{opacity:.45}

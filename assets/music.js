@@ -90,13 +90,13 @@ var Music = (function () {
   }
 
   /* ---- 图标：线描，跟界面细描边一致 ---- */
-  var SVG = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"';
+  var SVG = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
   var NOTE = '<path d="M9 17.5V6.2l9.5-1.9v11.3"/><circle cx="6.6" cy="17.6" r="2.5"/>' +
     '<circle cx="16.1" cy="15.7" r="2.5"/>';
-  var SLASH = '<path d="M4.5 19.5L19.5 4.5"/>';
 
+  /* 开着时右下角带曲目序号，关着时只有图标（外框靠 .on 类变暗） */
   function icon(st) {
-    return '<svg class="ico" ' + SVG + '>' + NOTE + (st ? '' : SLASH) + '</svg>' +
+    return '<svg class="ico" ' + SVG + '>' + NOTE + '</svg>' +
       (st ? '<i class="mnum">' + st + '</i>' : '');
   }
 
