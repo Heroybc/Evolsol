@@ -1,7 +1,8 @@
-/* 《衍时纪 · 朔望》—— 衍时纪（小丑牌式闯关）
+/* 《衍时纪 · 朔望》—— 无尽 · 衍时纪（小丑牌式闯关）
  *
- * 单人 Roguelike：8 个大轮 × 3 关（小关 / 大关 / 劫），
- * 用「底分 × 倍率」撞开目标分，每过一关进商店，用金币买本局永久的构筑。
+ * 单人 Roguelike：3 关一轮（小关 / 大关 / 劫），用「底分 × 倍率」撞开目标分，
+ * 每过一关进商店，用金币买本局永久的构筑。基础 8 大轮通关后进入「无尽」，
+ * 目标分按指数继续加码、不再封顶，每轮劫后可选「收手结算」或「继续加注」。
  *
  * 计分沿用本作的灵魂机制：**一手牌可以同时成立多种牌型**，
  * 成立的每一种牌型的「时值」进底分池、「运值」进倍率池。
@@ -77,6 +78,21 @@
   const BLIND_SUB = ['标准目标分', '目标分更高', 'Boss 关：附加一条限制'];
   const UP_MAX = 3;                       // 每种牌型最多强化 3 级
   const UP_TIME = 12, UP_MULT = 0.6;      // 每级加成
+  const BASE_TIERS = TIER_TARGET.length;  // 基础轮数（走完 24 关）；之后进无尽
+
+  // 无尽：基础 8 大轮之后，目标分沿用既有「每大轮 ×2.6」的曲线继续加码，不再封顶。
+  // 轮内 小关 / 大关 / 劫 仍按 ×1 / ×1.45 / ×1.75 依次抬高，和基础段同一条公式。
+  function tierTarget(tier, blind) {
+    if (tier < BASE_TIERS) return TIER_TARGET[tier][blind];
+    const base = TIER_TARGET[BASE_TIERS - 1][2];           // 第 8 轮劫的目标分
+    const extra = tier - (BASE_TIERS - 1);
+    return Math.round(base * Math.pow(2.6, extra) * [1, 1.45, 1.75][blind]);
+  }
+  function tierCoin(tier) {
+    if (tier < TIER_COIN.length) return TIER_COIN[tier];
+    return Math.round(TIER_COIN[TIER_COIN.length - 1] * Math.pow(1.25, tier - (TIER_COIN.length - 1)));
+  }
+  function negFor(tier) { return NEGS[tier < NEGS.length ? tier : (tier % NEGS.length)]; }
 
   // cost / sell 是买入与卖出价（会被优惠券的 priceMul 与劫·重税放大）；稀有度权重在 rollRarity 里按大轮动态算
   const RARITY = [
@@ -160,7 +176,18 @@
     // 单次达成率（实测）≥10 种 31.5% / ≥11 种 11.9% / ≥12 种 3.6% / ≥13 种 0.85%。
     // 所以做成阶梯连乘，平时是「每三次一手」，一旦牌型堆到 13 种就是 ×48。
     { id: 'wending', n: '问鼎', s: '逐鹿', r: 3, text: '同时成立 ≥10 种牌型 → 倍率 ×12；每多 1 种再 ×2（连乘）',
-      onScore: c => { const n = c.hands.length; if (n >= 10) c.xMult(12 * Math.pow(2, n - 10), '问鼎'); } }
+      onScore: c => { const n = c.hands.length; if (n >= 10) c.xMult(12 * Math.pow(2, n - 10), '问鼎'); } },
+
+    // ── 局外解锁（variety not power：解锁才进池，数值不直接碾压）──
+    { id: 'guanshi', n: '观时', s: '不重', r: 1, lock: 'rogue_half',
+      text: '打出的数字互不重复 → 倍率 ×2',
+      onScore: c => { const ds = c.pool.digits.filter(d => !d.wild).map(d => d.v); if (ds.length && new Set(ds).size === ds.length) c.xMult(2, '观时'); } },
+    { id: 'tianjuan', n: '天眷', s: '垂青', r: 2, lock: 'all_modes',
+      text: '每成立 1 种稀有牌型，底分 +100',
+      onScore: c => { const n = E.rareOf(c.hands).length; if (n) c.addChips(100 * n, '天眷'); } },
+    { id: 'guiyi', n: '归一', s: '周而复始', r: 3, lock: 'rogue_break',
+      text: '每过 1 大轮，倍率 ×1.5（可连乘累积）',
+      onScore: c => c.xMult(Math.pow(1.5, (c.run.tier || 0) + 1), '归一') }
   ];
 
   /* ---------------- 符箓（一次性道具） ---------------- */
@@ -233,6 +260,14 @@
   function relicById(id) { for (const r of RELICS) if (r.id === id) return r; return null; }
   function voucherById(id) { for (const v of VOUCHERS) if (v.id === id) return v; return null; }
 
+  // ---- 局外永久成长：带 lock 的令牌 / 遗物要等对应成就解锁后才进池 ----
+  function achUnlocked(id) {
+    if (!id) return true;
+    return !!(window.Ach && window.Ach.isUnlocked && window.Ach.isUnlocked(id));
+  }
+  function availableJokers() { return JOKERS.filter(j => achUnlocked(j.lock)); }
+  function availableRelics() { return RELICS.filter(r => achUnlocked(r.lock)); }
+
   function passiveSum(key) {
     let s = 0;
     for (const j of R.jokers) if (j.def.passive && j.def.passive[key]) s += j.def.passive[key];
@@ -247,7 +282,7 @@
   function priceUpNow() { return R.priceUpNext ? 1.2 : 1; }
   function jokerCost(def) { return Math.max(1, Math.round(RARITY[def.r].cost * R.priceMul * priceUpNow())); }
   function scaleCost(base) { return Math.max(1, Math.round(base * R.priceMul * priceUpNow())); }
-  function curTarget() { return (B ? B.target : TIER_TARGET[R.tier][R.blind]); }
+  function curTarget() { return (B ? B.target : Math.round(tierTarget(R.tier, R.blind) * (R.targetMul || 1))); }
 
   // ============================== 计分 ==============================
   function handTime(name) { return E.SCORE_TABLE[name].time + UP_TIME * (R.up[name] || 0); }
@@ -360,10 +395,10 @@
   }
 
   function beginBlind(keep) {
-    const neg = R.blind === 2 ? NEGS[R.tier] : null;
+    const neg = R.blind === 2 ? negFor(R.tier) : null;
     B = {
       tier: R.tier, blind: R.blind,
-      target: TIER_TARGET[R.tier][R.blind],
+      target: Math.round(tierTarget(R.tier, R.blind) * (R.targetMul || 1)),
       deck: buildDeck(), ptr: 0, hand: [], sel: [],
       handMax: R.handMax, playsLeft: R.playsMax, discardsLeft: R.discardsMax,
       score: 0, playsUsed: 0, chipBuff: 0, multBuff: 1, priceUp: false,
@@ -589,7 +624,7 @@
     if (!B || B.done) return;
     B.done = true;
     const overflow = Math.max(0, B.score - B.target);
-    const base = TIER_COIN[R.tier];
+    const base = Math.round(tierCoin(R.tier) * (R.coinMul || 1));
     const bonus = R._bonus || 0;
     const interest = Math.min(interestCap(), Math.floor(R.coins / 5));
     const over = Math.min(8, Math.floor(overflow / Math.max(1, B.target) * 2.5));
@@ -603,7 +638,7 @@
     fx('win'); if (window.FX) { try { FX.confetti(50); FX.flash('gold'); } catch (e) { } }
     ach({ type: 'rogueBlind', tier: R.tier, blind: R.blind, score: B.score, coins: R.coins });
 
-    const isLast = (R.tier === TIER_TARGET.length - 1 && R.blind === 2);
+    const baseCleared = (R.tier === BASE_TIERS - 1 && R.blind === 2);   // 走完基础 24 关
 
     rp(function (RP) {
       const lines = [
@@ -622,12 +657,15 @@
         score: B.score,
         target: B.target,
         lines: lines,
-        note: isLast ? '最后一关：整局通关。' : ''
+        note: baseCleared ? '基础 24 关全通，可踏入无尽。' : ''
       });
     });
 
-    if (isLast) { endRun(true); return; }
-    if (R.blind === 2) { relicChoice(); return; }   // 破劫之后先选遗物，tier 在 afterRelic 里推进
+    if (R.blind === 2) {
+      // 破局（走完基础 24 关）或已在无尽里破完一轮劫 → 见好就收 vs 继续加注
+      if (baseCleared || R.endless) { cashOutChoice(baseCleared); return; }
+      relicChoice(); return;   // 破劫之后先选遗物，tier 在 afterRelic 里推进
+    }
     R.blind++;
     panel('第 ' + (R.tier + 1) + ' 大轮 · ' + BLIND_NAME[R.blind - 1] + ' 通过',
       '<div class="r-res">' +
@@ -644,15 +682,51 @@
   function fail() {
     B.done = true;
     fx('lose'); fx('bust');
-    endRun(false);
+    endRun(false, 'fail');
   }
 
-  function endRun(win) {
-    R.over = true; R.win = !!win;
+  /** 破局 / 无尽每轮劫后：见好就收（结算）或继续加注（踏入更深的大轮） */
+  function cashOutChoice(baseCleared) {
+    const title = baseCleared ? '破局 · 24 关全通' : '第 ' + (R.tier + 1) + ' 大轮 · 劫已破';
+    const body = '<div class="r-res">' +
+      '<p>' + (baseCleared
+        ? '你走完了基础 <b>24 关</b>。现在可以<b>收手结算</b>，或者<b>踏入无尽</b>——之后目标分按指数继续加码，不再封顶。'
+        : '这一轮的劫破了。见好就收，还是继续加注冲更高的大轮？') + '</p>' +
+      '<ul class="rul">' +
+      '<li>已过 <b>' + R.blindsCleared + '</b> 关，抵达第 <b>' + (R.tier + 1) + '</b> 大轮</li>' +
+      '<li>累计得分 <b>' + nfmt(R.totalScore) + '</b>，剩余金币 <b>' + R.coins + '</b></li>' +
+      '</ul><p class="tiny">收手就按当前进度结算；继续则带着现有构筑冲更难的一轮，失败就前功尽弃。</p></div>';
+    panel(title, body, [
+      { t: '收手结算', cls: 'primary', fn: function () { closePanel(); endRun(true, 'cashout'); } },
+      { t: baseCleared ? '踏入无尽' : '继续加注', cls: '', fn: function () {
+        closePanel(); R.endless = true; relicChoice();
+      } }
+    ]);
+  }
+
+  function endRun(win, kind) {
+    R.over = true; R.win = !!win; R.endType = kind || (win ? 'clear' : 'fail');
     fx(win ? 'win' : 'lose');
     if (window.FX) { try { FX.confetti(win ? 140 : 0); FX.flash(win ? 'gold' : 'red'); } catch (e) { } }
-    ach({ type: 'rogueEnd', tier: R.tier, blind: R.blind, coins: R.coins, win: !!win, score: R.totalScore });
-    const tier = win ? TIER_TARGET.length : R.tier + 1;
+    ach({ type: 'rogueEnd', tier: R.tier, blind: R.blind, coins: R.coins, win: !!win,
+      score: R.totalScore, blindsCleared: R.blindsCleared, endless: !!R.endless,
+      daily: !!R.daily, mode: R.daily ? 4 : 3 });
+    if (R.daily && window.Daily) {
+      try {
+        window.Daily.record({
+          date: R.dailyDate, tier: R.tier, blind: R.blind, win: !!win,
+          blindsCleared: R.blindsCleared, totalScore: R.totalScore, coins: R.coins
+        });
+      } catch (e) { }
+    }
+    const tier = R.tier + 1;   // 抵达的第几大轮（结算时已走完当前轮，故 +1）
+
+    const head = win
+      ? (kind === 'cashout' ? '收手 · 结算于第 ' + tier + ' 大轮' : '破局 · 走完了基础 24 关')
+      : '止步 · 第 ' + tier + ' 大轮';
+    const body1 = win
+      ? (kind === 'cashout' ? '见好就收，这一局漂亮收场。' : '基础八轮二十四关全部通关。')
+      : '没打到目标分，这一局到此为止。';
 
     // 先把这一局落成战报，结算面板的「战报 · 复盘」直接读它
     if (window.Replay) {
@@ -660,28 +734,28 @@
         const jn = R.jokers.map(j => j.def.n).join('、');
         Replay.finish({
           outcome: win ? 'win' : 'fail',
-          headline: win ? '破局 · 走完了整个衍时纪' : '止步 · 第 ' + tier + ' 大轮',
+          headline: head,
           score: R.totalScore, scoreLabel: '累计得分',
           lines: [
             '抵达：第 ' + tier + ' 大轮 · ' + BLIND_NAME[R.blind],
-            '通过关卡：' + R.blindsCleared + ' / 24',
+            '通过关卡：' + R.blindsCleared,
             '单次最高：' + nfmt(R.bestPlay) + ' 分',
             '剩余金币：' + R.coins,
             '节令牌：' + R.jokers.length + ' 张' + (jn ? '（' + jn + '）' : '')
           ],
-          note: '最终成绩按剩余金币计入排行榜（和另外三个模式同一个榜）。'
+          note: '无尽 · 衍时纪：最终成绩按剩余金币计入排行榜（和另外三个模式同一个榜）。'
         });
       } catch (e) { }
     }
 
-    panel(win ? '破局 · 走完了整个衍时纪' : '止步 · 第 ' + tier + ' 大轮',
+    panel(head,
       '<div class="r-res">' +
-      '<p>' + (win ? '八轮二十四关，你全部通关了。' : '没打到目标分，这一局到此为止。') + '</p>' +
+      '<p>' + body1 + '</p>' +
       '<ul class="rul">' +
       '<li>抵达 <b>第 ' + tier + ' 大轮 · ' + BLIND_NAME[R.blind] + '</b></li>' +
       '<li>累计得分 <b>' + nfmt(R.totalScore) + '</b>，单次最高 <b>' + nfmt(R.bestPlay) + '</b></li>' +
       '<li>剩余金币 <b>' + R.coins + '</b>，节令牌 <b>' + R.jokers.length + '</b> 张</li>' +
-      '<li>通过关卡 <b>' + R.blindsCleared + '</b> / 24</li>' +
+      '<li>通过关卡 <b>' + R.blindsCleared + '</b>' + (win ? '（基础 24 关 + 无尽 ' + Math.max(0, R.blindsCleared - 24) + ' 关）' : '') + '</li>' +
       '</ul><p class="tiny">最终成绩按剩余金币计入排行榜（和另外三个模式同一个榜）。</p></div>',
       [{ t: '再来一局', cls: 'primary', fn: function () { closePanel(); start(cb); } },
        { t: '战报 · 复盘', cls: '', fn: function () { if (window.Replay) Replay.openLast(); } },
@@ -704,10 +778,10 @@
   function rollJoker(minR) {
     for (let g = 0; g < 60; g++) {
       const r = Math.max(minR || 0, rollRarity());
-      const pool = JOKERS.filter(j => j.r === r && !R.jokers.some(o => o.def.id === j.id));
+      const pool = availableJokers().filter(j => j.r === r && !R.jokers.some(o => o.def.id === j.id));
       if (pool.length) return pool[rnd(pool.length)];
     }
-    const any = JOKERS.filter(j => !R.jokers.some(o => o.def.id === j.id));
+    const any = availableJokers().filter(j => !R.jokers.some(o => o.def.id === j.id));
     return any.length ? any[rnd(any.length)] : null;
   }
   function rollShop() {
@@ -896,9 +970,9 @@
     const t = R.tier, b = R.blind;
     panel('第 ' + (t + 1) + ' 大轮 · ' + BLIND_NAME[b],
       '<div class="r-res">' +
-      '<p class="r-target-line">目标分 <b>' + nfmt(TIER_TARGET[t][b]) + '</b>　·　' + BLIND_SUB[b] + '</p>' +
-      (b === 2 ? '<p class="r-neg">劫 · <b>' + NEGS[t].n + '</b>：' + NEGS[t].text + '</p>'
-        : '<p class="tiny">通过后发 ' + TIER_COIN[t] + ' 金币，可以进商店购物。</p>') +
+      '<p class="r-target-line">目标分 <b>' + nfmt(Math.round(tierTarget(t, b) * (R.targetMul || 1))) + '</b>　·　' + BLIND_SUB[b] + '</p>' +
+      (b === 2 ? '<p class="r-neg">劫 · <b>' + negFor(t).n + '</b>：' + negFor(t).text + '</p>'
+        : '<p class="tiny">通过后发 ' + tierCoin(t) + ' 金币，可以进商店购物。</p>') +
       '</div>',
       [{ t: '开始这一关', cls: 'primary', fn: function () { closePanel(); beginBlind(false); } },
        b !== 2 ? { t: '跳过（不要金币，换 1 个符箓）', cls: 'ghost', fn: skipBlind } : null].filter(Boolean));
@@ -926,7 +1000,7 @@
   }
 
   function relicChoice() {
-    const pool = RELICS.filter(r => !R.relics.some(o => o.id === r.id));
+    const pool = availableRelics().filter(r => !R.relics.some(o => o.id === r.id));
     if (!pool.length || R.relics.length >= 4) { afterRelic(); return; }
     const three = [];
     for (let i = 0; i < 3 && pool.length; i++) three.push(pool.splice(rnd(pool.length), 1)[0]);
@@ -985,7 +1059,8 @@
 
   function renderHud() {
     const p = $('rProgress'), t = $('rTarget'), c = $('rCoins');
-    if (p) p.textContent = '第 ' + (R.tier + 1) + ' 大轮 / ' + TIER_TARGET.length + '　·　' + (B ? BLIND_NAME[B.blind] : '');
+    if (p) p.textContent = '第 ' + (R.tier + 1) + ' 大轮' +
+      (R.tier < BASE_TIERS ? ' / ' + BASE_TIERS : ' · 无尽') + '　·　' + (B ? BLIND_NAME[B.blind] : '');
     if (t) t.innerHTML = B ? ('得分 ' + nfmt(B.score) + ' / 目标 ' + nfmt(B.target)) : '';
     if (c) c.innerHTML = '🪙 ' + R.coins;
   }
@@ -1365,7 +1440,10 @@
       '只靠底分是追不上的，必须一边打一边把倍率滚起来。</p>' +
       '<table class="rtab"><thead><tr><th>大轮</th><th>小关</th><th>大关</th><th>劫</th></tr></thead><tbody>' +
       TIER_TARGET.map((row, i) => '<tr><td>第 ' + (i + 1) + ' 轮</td><td>' + nfmt(row[0]) + '</td><td>' +
-        nfmt(row[1]) + '</td><td>' + nfmt(row[2]) + '</td></tr>').join('') + '</tbody></table>');
+        nfmt(row[1]) + '</td><td>' + nfmt(row[2]) + '</td></tr>').join('') + '</tbody></table>' +
+      '<p><b>走完基础 8 大轮（24 关）之后进入「无尽」：</b>目标分继续按同样的曲线指数加码、<b>不再封顶</b>。' +
+      '每打完一轮的劫，都可以在「<b>收手结算</b>」和「<b>继续加注</b>」之间选一次 —— ' +
+      '收手就按当前进度结算，继续则带着现有构筑冲更难的一轮，一旦打不到目标就前功尽弃。</p>');
 
     h.push('<h3>九、牌面与数字</h3>' +
       '<p>整副牌 36 张：二十四节气 ＋ 十二节日，春 / 夏 / 秋 / 冬 就是花色。' +
@@ -1378,6 +1456,31 @@
     return h.join('');
   }
 
+  // ============================== 每日挑战 ==============================
+  // 每日固定的一组「天时 / 天罚」修饰词（由 assets/daily.js 按日期哈希挑选），
+  // 这里只存效果；同一天所有玩家拿到的是同一套，起点公平。
+  const DAILY_POS = [
+    { id: '丰饶', text: '起始金币 +6', apply: r => { r.coins += 6; } },
+    { id: '破晓', text: '每关出牌次数 +1', apply: r => { r.playsMax++; } },
+    { id: '顺遂', text: '所有目标分 ×0.85', apply: r => { r.targetMul *= 0.85; } },
+    { id: '广纳', text: '节令牌携带上限 +1', apply: r => { r.jokerMax++; } }
+  ];
+  const DAILY_NEG = [
+    { id: '苛税', text: '商店价格 ×1.25', apply: r => { r.priceMul *= 1.25; } },
+    { id: '逆风', text: '所有目标分 ×1.15', apply: r => { r.targetMul *= 1.15; } },
+    { id: '吝啬', text: '每关通关金币减半', apply: r => { r.coinMul *= 0.5; } },
+    { id: '困顿', text: '起始金币只有 1', apply: r => { r.coins = 1; } }
+  ];
+
+  function applyDaily(d) {
+    if (!d) return;
+    R.daily = true; R.dailyDate = d.date;
+    const pos = DAILY_POS.find(x => x.id === d.pos); if (pos) { pos.apply(R); R.dailyPos = pos; }
+    const neg = DAILY_NEG.find(x => x.id === d.neg); if (neg) { neg.apply(R); R.dailyNeg = neg; }
+    if (d.startCoins != null) R.coins = d.startCoins;
+    if (d.freeJoker) { const j = jokerById(d.freeJoker); if (j) R.jokers.push({ def: j, cost: 0, free: true }); }
+  }
+
   // ============================== 入口 ==============================
   function start(opts) {
     cb = opts || {};
@@ -1386,18 +1489,21 @@
       jokers: [], relics: [], vouchers: [], up: {},
       jokerMax: 5, playsMax: 4, discardsMax: 3, handMax: 8,
       interestCap: 5, rerollCost: 5, priceMul: 1, priceUpNext: false,
+      targetMul: 1, coinMul: 1,
       blindsCleared: 0, playsTotal: 0, totalScore: 0, bestPlay: 0,
-      _bonus: 0, over: false, win: false
+      _bonus: 0, over: false, win: false, endless: false, daily: false
     };
     for (const k in E.SCORE_TABLE) R.up[k] = 0;
     SHOP = null;
-    ach({ type: 'rogueStart' });
+    applyDaily(opts.daily);
+    ach({ type: 'rogueStart', daily: !!R.daily });
     if (window.Replay) {
       try {
+        const dn = R.daily ? '每日挑战 · 衍时纪' : '无尽 · 衍时纪';
         Replay.begin({
-          kind: 'rogue', modeId: 3, modeName: '登峰 · 衍时纪',
-          rule: '8 大轮 × 3 关 · 4 次出牌 · 商店构筑',
-          desc: '单人闯关：底分 × 倍率 × 令牌倍率，8 大轮共 24 关。战报会记下每一次出牌、弃牌与商店决策。'
+          kind: 'rogue', modeId: R.daily ? 4 : 3, modeName: dn,
+          rule: R.daily ? '每日挑战 · 固定条件 · 单人构筑' : '基础 8 大轮 × 3 关 + 无尽加码 · 4 次出牌 · 商店构筑',
+          desc: '单人闯关：底分 × 倍率 × 令牌倍率，基础 24 关，之后目标分按指数继续加码。战报会记下每一次出牌、弃牌与商店决策。'
         });
       } catch (e) { }
     }
@@ -1409,7 +1515,7 @@
 
   function bindTop() {
     if ($('rRulesBtn')) $('rRulesBtn').onclick = function () {
-      panel('登峰 · 衍时纪 · 玩法规则', rulesHtml(), [{ t: '知道了', cls: 'primary', fn: closePanel }]);
+      panel('无尽 · 衍时纪 · 玩法规则', rulesHtml(), [{ t: '知道了', cls: 'primary', fn: closePanel }]);
     };
     if ($('rQuitBtn')) $('rQuitBtn').onclick = function () { closePanel(); if (cb.onExit) cb.onExit(); };
     if ($('rAchBtn')) $('rAchBtn').onclick = function () {
@@ -1474,6 +1580,16 @@
     renderResult: renderResult,
     closePanel: closePanel,
     targets: TIER_TARGET,
+    tierTarget: tierTarget,
+    tierCoin: tierCoin,
+    negFor: negFor,
+    baseTiers: BASE_TIERS,
+    cashOutChoice: cashOutChoice,
+    applyDaily: applyDaily,
+    DAILY_POS: DAILY_POS,
+    DAILY_NEG: DAILY_NEG,
+    availableJokers: availableJokers,
+    availableRelics: availableRelics,
     jokers: JOKERS,
     negs: NEGS,
     relics: RELICS,

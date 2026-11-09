@@ -87,6 +87,7 @@ load('assets/music.js');
 load('assets/toy.js');
 load('assets/ach.js');
 load('assets/replay.js');
+load('assets/daily.js');
 load('assets/rogue.js');
 load('assets/game.js');
 
@@ -561,7 +562,7 @@ console.log('\n[7.7] 菜单：故事按钮只属于「经典 · 朔望月」');
   localStorage.removeItem('sw_lastMode');
   G.showMenu();
   const grid = els['menuGrid'];
-  ok(grid.children.length === 3, '菜单渲染 3 张模式卡（经典 / 进阶 / 登峰）');
+  ok(grid.children.length === 3, '菜单渲染 3 张模式卡（经典 / 进阶 / 无尽）');
   // 默认选中衍时（模式2）：故事按钮隐藏，进入是大按钮
   ok(els['menuStoryBtn'].style.display === 'none', '选中进阶模式时故事按钮隐藏');
   ok(els['menuEnterBtn'].className.includes('big'), '进阶模式下进入是大按钮');
@@ -581,8 +582,8 @@ console.log('\n[7.7] 菜单：故事按钮只属于「经典 · 朔望月」');
   grid.children[1].onclick();
   ok(els['menuStoryBtn'].style.display === 'none', '切到进阶（模式2）时故事按钮再次隐藏');
   grid.children[2].onclick();
-  ok(els['menuStoryBtn'].style.display === 'none', '切到登峰（模式3）时故事按钮再次隐藏');
-  ok(grid.children[2].className.indexOf('m3') >= 0, '登峰卡片使用 m3 配色');
+  ok(els['menuStoryBtn'].style.display === 'none', '切到无尽（模式3）时故事按钮再次隐藏');
+  ok(grid.children[2].className.indexOf('m3') >= 0, '无尽卡片使用 m3 配色');
   localStorage.removeItem('sw_comic_seen');
 }
 
@@ -1063,12 +1064,17 @@ console.log('\n[13] 衍时纪 · 整局模拟（贪心打法，含商店购买�
           last.onclick();
           continue;
         }
-        if (/破局|止步/.test(title)) {
+        if (/止步|收手 · 结算于/.test(title)) {
           endTitle = title;
           // 结算面板除了「再来一局 / 返回菜单」还多了「战报 · 复盘」，按文字点返回，别依赖下标
           const back = foot.children.filter(b => /返回菜单/.test(b.textContent))[0] || foot.children[1];
           back.onclick();
           break;
+        }
+        // 见好就收 vs 继续加注：机器人见好就收，走「收手结算」路径（无尽亦然）
+        if (/^破局 · 24 关全通$|^第 \d+ 大轮 · 劫已破$/.test(title)) {
+          foot.children[0].onclick();
+          continue;
         }
         panels.push(title);
         foot.children[0].onclick();     // 其余面板都点第一个（主按钮）
@@ -1131,8 +1137,8 @@ console.log('\n[13] 衍时纪 · 整局模拟（贪心打法，含商店购买�
       if (S.coins < 0) bad.push('种子 ' + SEEDS[i] + ' 金币为负');
       if (r.plays < 4) bad.push('种子 ' + SEEDS[i] + ' 出牌次数异常（' + r.plays + '）');
       if (r.discards < 1) bad.push('种子 ' + SEEDS[i] + ' 弃牌路径没被走到');
-      if (S.blindsCleared > 24) bad.push('种子 ' + SEEDS[i] + ' 通过关卡数超过 24');
-      if (S.win && S.blindsCleared !== 24) bad.push('种子 ' + SEEDS[i] + ' 胜负状态不自洽');
+      if (S.blindsCleared > 48) bad.push('种子 ' + SEEDS[i] + ' 通过关卡数异常（' + S.blindsCleared + '）');
+      if (S.win && S.blindsCleared < 24) bad.push('种子 ' + SEEDS[i] + ' 胜负状态不自洽（收手结算应至少走完 24 关）');
     }
     if (bad.length) { fails++; console.log('  ✗ ' + tag + '：' + bad.join('；')); continue; }
 
@@ -1141,7 +1147,7 @@ console.log('\n[13] 衍时纪 · 整局模拟（贪心打法，含商店购买�
     const jAvg = runs.reduce((a, r) => a + r.S.jokers.length, 0) / runs.length;
     const wins = runs.filter(r => r.S.win).length;
     console.log('  ✓ ' + tag + '：' + SEEDS.length + ' 局种子全跑通｜通过关卡 ' +
-      clears.join('/') + '（平均 ' + avg.toFixed(2) + '/24）｜全通 ' + wins + '/' + runs.length +
+      clears.join('/') + '（平均 ' + avg.toFixed(2) + ' 关）｜全通 ' + wins + '/' + runs.length +
       ' 局｜平均节令牌 ' + jAvg.toFixed(1) + ' 张');
     if (mode === 'buy') {
       ok(avg >= 4, '会买东西的机器人平均至少过 4 关（实际 ' + avg.toFixed(2) + '）');
@@ -1160,6 +1166,62 @@ console.log('\n[13] 衍时纪 · 整局模拟（贪心打法，含商店购买�
   const A = window.Ach;
   ok(!!A.S.unlocked.rogue_first, '进入衍时纪解锁「初入轮回」');
   ok(!!A.S.unlocked.rogue_full || A.S.stats.games >= 1, '闯关结算已计入统计');
+}
+
+console.log('\n[13.5] 无尽 · 每日挑战 · 局外解锁');
+{
+  const RG = window.Rogue;
+
+  // ---- 无尽公式：基础 8 轮后继续指数加码、不再封顶 ----
+  const base = RG.targets[7][2];                     // 第 8 轮劫的目标分
+  ok(RG.tierTarget(7, 2) === base, '基础段第 8 轮劫沿用原表');
+  ok(RG.tierTarget(8, 0) === Math.round(base * 2.6), '第 9 大轮小关 = 第 8 轮劫 × 2.6');
+  ok(RG.tierTarget(9, 2) === Math.round(base * 2.6 * 2.6 * 1.75), '第 10 大轮劫继续 ×2.6 且轮内 ×1.75');
+  ok(RG.tierTarget(8, 2) > RG.tierTarget(8, 1) && RG.tierTarget(8, 1) > RG.tierTarget(8, 0),
+    '无尽轮内仍是 小关 < 大关 < 劫');
+  ok(RG.tierCoin(8) === Math.round(RG.tierCoin(7) * 1.25), '无尽轮金币继续递增（×1.25）');
+  ok(RG.negFor(8).n === RG.negs[0].n && RG.negFor(15).n === RG.negs[7].n, '无尽轮劫按 8 条循环取');
+  ok(RG.rulesHtml().indexOf('无尽') >= 0 && RG.rulesHtml().indexOf('收手结算') >= 0,
+    '规则面板写明无尽与见好就收');
+  ok(RG.rulesHtml().indexOf('登峰') < 0, '规则面板不再出现「登峰」');
+
+  // ---- 局外解锁：带 lock 的令牌 / 遗物要等成就解锁后才进池 ----
+  const A = window.Ach;
+  A._reset();
+  const locked = RG.jokers.filter(j => j.lock).map(j => j.id);
+  ok(locked.join(',') === 'guanshi,tianjuan,guiyi', '三张局外解锁令牌已入池并带 lock（' + locked.join(',') + '）');
+  const before = RG.availableJokers().length;
+  ok(before === RG.jokers.length - 3, '未解锁时，三张带 lock 的令牌不进池（' + before + '/' + RG.jokers.length + '）');
+  ok(!RG.availableJokers().some(j => j.id === 'guanshi'), '观时（rogue_half）未解锁前不出现');
+  A.unlock('rogue_half');
+  ok(RG.availableJokers().some(j => j.id === 'guanshi'), '解锁「半程」后观时进池');
+  A.unlock('all_modes');
+  A.unlock('rogue_break');
+  ok(RG.availableJokers().length === RG.jokers.length, '三个成就都解锁后令牌池完整');
+  ok(RG.availableRelics().length === RG.relics.length, '遗物池当前没有 lock 项，全部可用');
+  A._reset();
+
+  // ---- 每日挑战：日期哈希 → 固定条件 → 单次尝试 → 连胜 ----
+  const D = window.Daily;
+  ok(!!D && typeof D.today === 'function', 'Daily 模块已加载');
+  const t = D.today();
+  ok(!!t.date && /^\d{4}-\d{2}-\d{2}$/.test(t.date), '日期格式 YYYY-MM-DD（' + t.date + '）');
+  ok(!!t.pos && !!t.neg && t.pos !== t.neg, '每天固定一正一负两条修饰词（' + t.pos + ' / ' + t.neg + '）');
+  ok(RG.DAILY_POS.some(x => x.id === t.pos) && RG.DAILY_NEG.some(x => x.id === t.neg),
+    '修饰词 id 都来自 rogue.js 的池子');
+  const t2 = D.today();
+  ok(t2.pos === t.pos && t2.neg === t.neg, '同一天多次取，条件稳定一致（哈希确定）');
+  ok(D.hash('abc') === D.hash('abc') && D.hash('abc') !== D.hash('abd'), '哈希稳定且对输入敏感');
+
+  D._reset();
+  ok(D.played(t.date) === null, '重置后今天未打');
+  D.record({ date: t.date, tier: 2, blind: 1, win: false, blindsCleared: 7, totalScore: 12345, coins: 9 });
+  ok(D.played(t.date) !== null && D.played(t.date).win === false, '今天已打（失败也计一次）');
+  ok(D.streak() === 1, '第一次完成连胜 = 1');
+  D.record({ date: t.date, tier: 5, blind: 2, win: true, blindsCleared: 24, totalScore: 999, coins: 88 });
+  ok(D.played(t.date).blindsCleared === 7, '同日二次尝试不覆盖第一次有效成绩');
+  ok(D.streak() === 1, '同日重复记录连胜不重复累加');
+  D._reset();
 }
 
 console.log('\n[11] 成就与 B站 Toy 云桥');

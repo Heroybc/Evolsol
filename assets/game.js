@@ -2,7 +2,7 @@
  * 三种模式：
  *   1 经典 · 朔望月 —— 中文数字牌面、前 3 回合比牌型、第 4 回合起比十六点、单挑地猴
  *   2 进阶 · 朔望月 —— 2026 历法 + 季/序/数字/日点 + 16 条 combo + 三时纵轴 + 朔望扣置
- *   3 登峰 · 衍时纪 —— 单人闯关（小丑牌式构筑）
+ *   3 无尽 · 衍时纪 —— 单人闯关（小丑牌式构筑，通关后无尽加码）
  */
 (function () {
   'use strict';
@@ -23,10 +23,10 @@
       meta: '6 回合 · 三时纵轴 · 2–5 人'
     },
     3: {
-      id: 3, name: '登峰 · 衍时纪', sub: '单人闯关 · 构筑倍率 · 8 大轮',
-      desc: '单人打 24 关，用牌型和节令牌把分数滚起来。',
+      id: 3, name: '无尽 · 衍时纪', sub: '单人闯关 · 构筑倍率 · 通关后无尽加码',
+      desc: '单人闯关，走完基础 24 关后目标分继续加码，走多远算多远。',
       rounds: 0, switchAt: 0, deck: 'mode2', bustLine: 0, rogue: true,
-      meta: '8 大轮 × 3 关 · 单人闯关 · 局内构筑'
+      meta: '8 大轮 × 3 关 + 无尽 · 单人闯关 · 局内构筑'
     }
   };
 
@@ -960,6 +960,7 @@
       grid.appendChild(el);
     });
     updateMenuEnter();
+    updateDailyBtn();
   }
 
   // ---- 新手引导：每个模式首次进入时给三步提示 ----
@@ -1007,7 +1008,7 @@
 
   function enterGame() {
     if (window.FX) FX.play('enter');
-    // 登峰 · 衍时纪：走独立的闯关流程
+    // 无尽 · 衍时纪：走独立的闯关流程
     if (selectedMode === 3) {
       if (window.Rogue) {
         $('menu').style.display = 'none';
@@ -1021,6 +1022,49 @@
       if (!tutSeen(selectedMode)) showTutorial(selectedMode);
     };
     if (selectedMode === 1 && !comicSeen()) showComic(go); else go();
+  }
+
+  // ---- 每日挑战：日期哈希 + 固定条件 + 单次尝试 + 连胜 ----
+  function updateDailyBtn() {
+    const btn = $('menuDailyBtn');
+    if (!btn) return;
+    if (!window.Daily) { btn.style.display = 'none'; return; }
+    btn.style.display = '';
+    const t = Daily.today();
+    const played = Daily.played(t.date);
+    const streak = Daily.streak();
+    btn.innerHTML = '每日挑战' + (streak > 0 ? ' <i class="dstreak">🔥 ' + streak + '</i>' : '');
+    btn.title = played ? '今天已经打过，点开看今日成绩' : '今天还没打：所有人同一套固定条件，只给一次机会';
+    btn.classList[played ? 'add' : 'remove']('done');
+  }
+  function enterDaily() {
+    if (window.FX) FX.play('enter');
+    if (!window.Rogue || !window.Daily) return;
+    const t = Daily.today();
+    if (Daily.played(t.date)) { showDailyResult(); return; }
+    $('menu').style.display = 'none';
+    if ($('table')) $('table').style.display = 'none';
+    Rogue.start({ daily: t, onExit: showMenu });
+  }
+  function showDailyResult() {
+    const t = Daily.today();
+    const r = Daily.played(t.date);
+    const streak = Daily.streak();
+    const line = r
+      ? '今日成绩：抵达第 ' + (r.tier + 1) + ' 大轮，通过 ' + r.blindsCleared + ' 关，累计 ' +
+        (r.totalScore != null ? String(r.totalScore).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '—') + ' 分' +
+        (r.win ? '（收手结算）' : '')
+      : '今天还没打。';
+    modal('每日挑战',
+      '<div class="r-res">' +
+      '<p>' + line + '</p>' +
+      '<ul class="rul">' +
+      '<li>今日条件：<b>' + esc(t.pos) + '</b>（' + esc(t.posText) + '）／<b>' + esc(t.neg) + '</b>（' + esc(t.negText) + '）</li>' +
+      '<li>连续完成 <b>' + streak + '</b> 天</li>' +
+      '<li>每天只有一次机会，错过就等明天。</li>' +
+      '</ul></div>',
+      [{ t: '看排行榜', fn: function () { closeModal(); showRank(); }, cls: 'ghost' },
+       { t: '关闭', fn: closeModal, cls: 'primary' }]);
   }
 
   function showTable() {
@@ -1358,8 +1402,8 @@
 
   // ============================== 规则面板 ==============================
   function rulesHtml(modeId) {
-    // 登峰 · 衍时纪（闯关）的规则由 Rogue 自己生成
-    if (modeId === 3) return (window.Rogue && Rogue.rulesHtml) ? Rogue.rulesHtml() : '<div class="rules"><h3>登峰 · 衍时纪</h3><p>闯关模块未加载。</p></div>';
+    // 无尽 · 衍时纪（闯关）的规则由 Rogue 自己生成
+    if (modeId === 3) return (window.Rogue && Rogue.rulesHtml) ? Rogue.rulesHtml() : '<div class="rules"><h3>无尽 · 衍时纪</h3><p>闯关模块未加载。</p></div>';
     const classic = modeId === 1;
     const L = MODES[modeId].bustLine;
     const h = [];
@@ -1848,6 +1892,7 @@
     };
     if ($('menuEnterBtn')) $('menuEnterBtn').onclick = enterGame;
     if ($('menuStoryBtn')) $('menuStoryBtn').onclick = function () { showComic(null); };
+    if ($('menuDailyBtn')) $('menuDailyBtn').onclick = enterDaily;
     if ($('storyBtn')) $('storyBtn').onclick = function () { showComic(null); };
     // 静音开关：顶栏与开始页两处，状态共用 FX 里的 sw_mute
     function bindMute(btn) {
@@ -1900,6 +1945,9 @@
     showComic: showComic,
     showTutorial: showTutorial,
     enterGame: enterGame,
+    enterDaily: enterDaily,
+    showDailyResult: showDailyResult,
+    updateDailyBtn: updateDailyBtn,
     MODES: MODES,
     selectMode: function (id) { selectedMode = id; return selectedMode; },
     viewText: viewText

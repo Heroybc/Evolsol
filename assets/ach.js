@@ -172,11 +172,11 @@
       case 'rogueEnd':
         st.games++;
         unlock('first_game');
-        if (evt.win) unlock('rogue_break');
+        if (evt.blindsCleared >= 24) unlock('rogue_break');
         if (evt.coins > st.bestCoins) st.bestCoins = evt.coins;
         if (evt.coins >= 30) unlock('rich');
         persist();
-        if (TB && TB.CAP.rank) { try { TB.submitScore(evt.coins, { mode: 3, tier: evt.tier, score: evt.score }); } catch (e) { } }
+        if (TB && TB.CAP.rank) { try { TB.submitScore(evt.coins, { mode: evt.mode || 3, tier: evt.tier, score: evt.score }); } catch (e) { } }
         break;
 
       case 'shape':
@@ -276,6 +276,7 @@
     LIST: LIST, S: S,
     init: init, fire: fire, flush: flush, persist: persist,
     unlock: unlock, panelHtml: panelHtml, cloudStatusHtml: cloudStatusHtml,
+    isUnlocked: function (id) { return !id || !!S.unlocked[id]; },
     count: unlockedCount,
     _reset: function () { S.unlocked = {}; for (const k in S.stats) S.stats[k] = (typeof S.stats[k] === 'object' ? {} : 0); }
   };

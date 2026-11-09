@@ -432,6 +432,12 @@ h1,h2,h3,.modename,.card .c-head{
 .btn.tiny.icon{height:30px;min-width:32px;padding:0 7px;gap:5px;border-radius:8px}
 .btn.tiny.icon .ico{width:15px;height:15px}
 
+/* 每日挑战入口：连胜徽标 + 已完成态 */
+.btn.daily{position:relative;padding-left:14px;padding-right:14px}
+.btn.daily .dstreak{font-style:normal;font-weight:700;color:#fff;background:linear-gradient(135deg,#ff8a3d,#ff5a3d);
+  border-radius:999px;padding:1px 8px;margin-left:6px;font-size:.72rem;line-height:1.4;display:inline-block}
+.btn.daily.done{opacity:.72;border-style:dashed}
+
 /* ================= 日志 ================= */
 #log{
   background:var(--paper2);border:1.5px solid var(--line);border-radius:12px;

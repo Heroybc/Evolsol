@@ -14,6 +14,8 @@ _tools/_edge-profile*/
 
 # Internal design source, research notes and one-off rewrites
 背景资料-研究记录.md
+借鉴调研-*.md
+衍时纪-借鉴调研-*.md
 _tools/design_202410.txt
 _tools/extract_docx.py
 _tools/make_comic.py
