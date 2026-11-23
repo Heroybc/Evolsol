@@ -10,6 +10,7 @@
   'use strict';
 
   const KEY = 'ysj_ach_v1';
+  const FOLLOW_KEY = 'ysj_follow_unlocked';
   const TB = window.ToyBridge;
 
   const LIST = [
@@ -50,6 +51,7 @@
   let loaded = false;
   let dirty = false;
   const session = { shuoWin: false, wangWin: false };   // 每局重置
+  let followGiftTs = 0;   // 关注礼物解锁时间戳；0 = 未解锁（E3）
 
   function hasLS() { try { return typeof localStorage !== 'undefined' && !!localStorage; } catch (e) { return false; } }
 
@@ -83,14 +85,20 @@
   /** 启动时拉一次云端存档（官方 §7：读结果本地缓存，不轮询） */
   async function init() {
     loadLocal();
+    if (hasLS()) {
+      try { const t = localStorage.getItem(FOLLOW_KEY); if (t) followGiftTs = +t || Date.now(); } catch (e) { }
+    }
     loaded = true;
     if (TB && TB.CAP.cloud) {
-      const kv = await TB.load([KEY]);
+      const kv = await TB.load([KEY, FOLLOW_KEY]);
       if (kv && kv[KEY]) {
         try { merge(JSON.parse(kv[KEY])); } catch (e) { }
         saveLocal();
       }
+      if (kv && kv[FOLLOW_KEY] && !followGiftTs) followGiftTs = +kv[FOLLOW_KEY] || Date.now();
     }
+    // 关注礼物：本地 / 云端都没有记录时，查一次关注关系（未登录则静默降级）
+    try { await checkFollow(); } catch (e) { }
     return S;
   }
 
@@ -110,11 +118,61 @@
 
   function unlockedCount() { return Object.keys(S.unlocked).length; }
 
+  /** 局外成长榜（board 5）：成就数 × 100 + 每日连胜峰值。解锁新成就 / 连胜刷新时提交。 */
+  function submitGrowth() {
+    if (!TB || !TB.CAP.rank) return;
+    try {
+      const streak = (window.Daily && Daily.bestStreak) ? Daily.bestStreak() : 0;
+      TB.submitScore(unlockedCount() * 100 + streak, 5);
+    } catch (e) { }
+  }
+
+  /* ---------------- 关注礼物（E3） ----------------
+   * 关注作者后，把一张「限定节令牌」放进商店牌池（variety not power：多一条构筑路线，
+   * 不直接给数值）。解锁状态单独存 ysuj_follow_unlocked，下次进来不再弹。 */
+  function followGiftOn() { return followGiftTs > 0; }
+
+  function markFollowGift() {
+    if (followGiftTs) return;
+    followGiftTs = Date.now();
+    if (hasLS()) { try { localStorage.setItem(FOLLOW_KEY, String(followGiftTs)); } catch (e) { } }
+    if (TB) { try { TB.queue(FOLLOW_KEY, String(followGiftTs)); TB.flush(); } catch (e) { } }
+    toastFollowGift();
+    submitGrowth();
+  }
+
+  function toastFollowGift() {
+    try {
+      if (window.FX) window.FX.play('achieve');
+      let box = document.getElementById('achToast');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'achToast';
+        box.className = 'ach-toast-box';
+        document.body.appendChild(box);
+      }
+      const el = document.createElement('div');
+      el.className = 'ach-toast t-春';
+      el.innerHTML = '<span class="at-mark">谢礼</span><b>关注回馈 · 观天</b>' +
+        '<span class="at-d">限定节令牌「观天」已加入商店牌池。</span>';
+      box.appendChild(el);
+      setTimeout(function () { try { box.removeChild(el); } catch (e) { } }, 4200);
+    } catch (e) { }
+  }
+
+  /** 查一次关注关系；未登录 / 无此能力时静默降级（登录后可领，不报错）。 */
+  async function checkFollow() {
+    if (followGiftTs || !TB || !TB.CAP.follow) return;
+    const r = await TB.getAuthorRelation();
+    if (r && r.ok && r.isFollowing) markFollowGift();
+  }
+
   function unlock(id) {
     if (!BY_ID[id] || S.unlocked[id]) return false;
     S.unlocked[id] = Date.now();
     persist();
     toast(BY_ID[id]);
+    submitGrowth();
     return true;
   }
 
@@ -176,7 +234,8 @@
         if (evt.coins > st.bestCoins) st.bestCoins = evt.coins;
         if (evt.coins >= 30) unlock('rich');
         persist();
-        if (TB && TB.CAP.rank) { try { TB.submitScore(evt.coins, { mode: evt.mode || 3, tier: evt.tier, score: evt.score }); } catch (e) { } }
+        // 排行榜提交挪到 rogue.js 的 endRun（无尽 board 3 / 每日 board 4），
+        // 这里只管成就与统计，不再碰排行榜。
         break;
 
       case 'shape':
@@ -262,6 +321,12 @@
     h += '<div class="cb-row">' + (c.present ? '✅ 检测到 Toy 容器' : '⬜ 不在 Toy 容器内（成绩与成就只存本机）') + '</div>';
     h += '<div class="cb-row">' + (c.cloud ? '✅ 云存储可用（成就可跨设备）' : '⬜ 云存储不可用') + '</div>';
     h += '<div class="cb-row">' + (c.rank ? '✅ 排行榜可用' : '⬜ 排行榜不可用') + '</div>';
+    // 关注回馈状态（E3）：已领 / 可领（需登录并关注）/ 不在 Toy 容器
+    if (followGiftOn()) {
+      h += '<div class="cb-row">✅ 关注回馈已领取：限定节令牌「观天」已进商店牌池</div>';
+    } else if (c.present && c.follow) {
+      h += '<div class="cb-row">🔒 关注作者可领取限定节令牌「观天」（登录并关注后生效）</div>';
+    }
     if (c.present) h += '<div class="cb-row dim">已探测到的方法：' + (c.methods.length ? c.methods.join('、') : '（无）') + '</div>';
     if (c.log.length) {
       h += '<div class="cb-log">' + c.log.slice(0, 8).map(l =>
@@ -276,8 +341,16 @@
     LIST: LIST, S: S,
     init: init, fire: fire, flush: flush, persist: persist,
     unlock: unlock, panelHtml: panelHtml, cloudStatusHtml: cloudStatusHtml,
-    isUnlocked: function (id) { return !id || !!S.unlocked[id]; },
+    submitGrowth: submitGrowth,
+    checkFollow: checkFollow,
+    followGiftOn: followGiftOn,
+    isUnlocked: function (id) {
+      if (!id) return true;
+      if (id === 'follow_gift') return followGiftOn();
+      return !!S.unlocked[id];
+    },
     count: unlockedCount,
-    _reset: function () { S.unlocked = {}; for (const k in S.stats) S.stats[k] = (typeof S.stats[k] === 'object' ? {} : 0); }
+    _reset: function () { S.unlocked = {}; for (const k in S.stats) S.stats[k] = (typeof S.stats[k] === 'object' ? {} : 0); followGiftTs = 0; },
+    _grantFollowGift: function () { followGiftTs = Date.now(); }   // 测试钩子：直接置关注礼物为已领
   };
 })();

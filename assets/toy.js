@@ -47,18 +47,24 @@
     getCloudStorage: (t, keys) => [[keys], [{ keyList: keys }]],
     setCloudStorage: (t, obj) => [[obj]],
     removeCloudStorage: (t, keys) => [[keys], [{ keyList: keys }]],
-    submitScore: (t, score, extra) => [[{ score: score, extra: extra }], [score, extra], [score]],
-    getRankList: (t, limit) => [[{ limit: limit }], [limit]],
-    getMyRank: (t) => [[]]
+    getAuthorRelation: (t) => [[]],
+    getUserProfile: (t) => [[]],
+    submitScore: (t, score, board) => [[{ score: score, board: board || 1 }], [score, board || 1], [score]],
+    getRankList: (t, board, limit, period) => [
+      [{ board: board || 1, limit: limit || 20, period: period || 'week' }],
+      [{ board: board || 1, limit: limit || 20 }]
+    ],
+    getMyRank: (t, board) => [[{ board: board || 1 }], [board || 1]]
   };
 
   function detect() {
     const t = raw();
     CAP.present = !!t;
     CAP.methods = t ? ['getCloudStorage', 'setCloudStorage', 'removeCloudStorage',
-      'submitScore', 'getRankList', 'getMyRank'].filter(has) : [];
+      'submitScore', 'getRankList', 'getMyRank', 'getAuthorRelation', 'getUserProfile'].filter(has) : [];
     CAP.cloud = has('getCloudStorage') && has('setCloudStorage');
     CAP.rank = has('submitScore') && has('getRankList');
+    CAP.follow = has('getAuthorRelation');
     CAP.checked = true;
     if (!CAP.present) logLine('不在 Toy 容器内：云能力关闭，本局成绩只存本地');
     else logLine('检测到 toy 对象，可用方法 ' + CAP.methods.length + '/6');
@@ -175,21 +181,22 @@
   }
 
   /* ---------------- 排行榜：按事件提交，一次 ---------------- */
-  async function submitScore(score, extra) {
+  async function submitScore(score, board) {
     if (!CAP.checked) detect();
     if (!CAP.rank) {
       logLine('排行榜能力不可用，成绩只记在本地', 'dim');
       return { ok: false, reason: 'no-rank' };
     }
+    const b = board || 1;
     try {
-      await call('submitScore', [Math.round(score), extra || {}], 8000);
-      logLine('已提交成绩 ' + Math.round(score) + ' 到排行榜', 'ok');
+      await call('submitScore', [Math.round(score), b], 8000);
+      logLine('已提交成绩 ' + Math.round(score) + ' 到 ' + b + ' 号榜', 'ok');
       return { ok: true };
     } catch (e) {
       if (isRateLimited(e)) {
         await sleep(800 + Math.random() * 400);
         try {
-          await call('submitScore', [Math.round(score), extra || {}], 8000);
+          await call('submitScore', [Math.round(score), b], 8000);
           logLine('退避重试后提交成功', 'ok');
           return { ok: true, retried: true };
         } catch (e2) { e = e2; }
@@ -199,11 +206,11 @@
     }
   }
 
-  async function getRankList(limit) {
+  async function getRankList(board, limit, period) {
     if (!CAP.checked) detect();
     if (!CAP.rank) return { ok: false, reason: 'no-rank' };
     try {
-      const r = await call('getRankList', [limit || 20], 8000);
+      const r = await call('getRankList', [board || 1, limit || 20, period || 'week'], 8000);
       const list = (r && (r.list || r.rankList || r.data || r.ranks)) || (Array.isArray(r) ? r : []);
       return { ok: true, list: Array.isArray(list) ? list : [] , raw: r };
     } catch (e) {
@@ -212,11 +219,28 @@
     }
   }
 
-  async function getMyRank() {
+  async function getMyRank(board) {
     if (!CAP.checked) detect();
     if (!has('getMyRank')) return { ok: false, reason: 'no-api' };
-    try { return { ok: true, rank: await call('getMyRank', [], 8000) }; }
+    try { return { ok: true, rank: await call('getMyRank', [board || 1], 8000) }; }
     catch (e) { return { ok: false, error: e }; }
+  }
+
+  /** 关注关系（E3）：{ isFollowing, isAuthor }；未登录 / 无此能力时返回失败而非抛错 */
+  async function getAuthorRelation() {
+    if (!CAP.checked) detect();
+    if (!has('getAuthorRelation')) return { ok: false, reason: 'no-api' };
+    try {
+      const r = await call('getAuthorRelation', [], 8000);
+      const d = (r && r.data && typeof r.data === 'object') ? r.data : (r || {});
+      return {
+        ok: true,
+        isFollowing: !!(d.isFollowing),
+        isAuthor: !!(d.isAuthor),
+        status: r && r.status,
+        raw: r
+      };
+    } catch (e) { return { ok: false, error: e }; }
   }
 
   // 页面隐藏 / 关闭时补一次落盘（官方 §7 第 1 条点名这个时机）
@@ -237,6 +261,7 @@
     submitScore: submitScore,
     getRankList: getRankList,
     getMyRank: getMyRank,
+    getAuthorRelation: getAuthorRelation,
     isRateLimited: isRateLimited,
     _adapter: ADAPTER          // 暴露出来方便按真实签名替换
   };

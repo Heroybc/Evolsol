@@ -33,7 +33,8 @@
   let S = null;
   const $ = id => document.getElementById(id);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const rnd = n => Math.floor(Math.random() * n);
+  const Rng = window.Rng || { next: () => Math.random(), int: n => Math.floor(Math.random() * n), resolve: () => Date.now() >>> 0, shareUrl: () => '', copy: () => {} };
+  const rnd = n => Rng.int(n);
   const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const nfmtInt = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
@@ -48,6 +49,9 @@
   function startGame(modeId, numPlayers) {
     const M = MODES[modeId];
     roOpen = false;
+    // 种子：?seed= 挑战链接优先，否则随机；记进对局状态供战报回放（E1）
+    const seed = Rng.resolve(false);
+    Rng.seed(seed);
     const deck = DECKS[M.deck].map((c, i) => Object.assign({}, c, { uid: M.deck + '-' + i }));
     // 模式一牌库没有「序」字段：按牌库顺序补齐（节气 = 季内 1-6，节日 = 0），供「比序」决胜使用
     if (modeId === 1) {
@@ -83,13 +87,14 @@
       known: { shuo: null, wang: null },
       mystery: null, dealer: dealerBase, dealerBase: dealerBase,
       monkeyIdx: monkeyIdx, swapsLeft: 0, log: [], lastShowdown: null,
-      history: [], today: E.todayCardName(deck), locked: true, roundStartChips: []
+      history: [], today: E.todayCardName(deck), locked: true, roundStartChips: [],
+      seed: seed
     };
     if (modeId === 1) {
       log('开桌：' + M.name + ' · ' + numPlayers + ' 人 · 每人 12 金币。');
       log('目标：赢下地猴。它出局你获胜，你先出局你落败。', 'warn');
     } else {
-      const flip = Math.random() < 0.5;
+      const flip = Rng.next() < 0.5;
       S.mystery = { shuo: flip ? 'shape' : 'number', wang: flip ? 'number' : 'shape' };
       S.swapsLeft = 2;
       log('开桌：' + M.name + ' · ' + numPlayers + ' 人 · 每人 12 金币。');
@@ -104,6 +109,7 @@
       try {
         Replay.begin({
           kind: 'multi', modeId: modeId, modeName: M.name, rule: M.meta, desc: M.desc,
+          seed: seed,
           players: players.map(p => p.name)
         });
       } catch (e) { }
@@ -320,7 +326,7 @@
       const combos = combosFor(pl, cards, pool, hands);
       if (S.modeId === 1) {
         const b = E.bestPoker(pool);
-        return Math.max(0.05, Math.min(1, b.rank / 8 * 0.9 + Math.random() * 0.15));
+        return Math.max(0.05, Math.min(1, b.rank / 8 * 0.9 + Rng.next() * 0.15));
       }
       const r = E.scoreShape(cards, pool, hands, combos, S.modeId);
       return Math.max(0.05, Math.min(1, r.score / 900));
@@ -336,7 +342,7 @@
 
   function aiAct(pl) {
     const raw = aiStrength(pl);
-    const st = raw * (0.85 + Math.random() * 0.3);
+    const st = raw * (0.85 + Rng.next() * 0.3);
     const need = S.currentBet - pl.roundBet;
     const potOdds = need / Math.max(1, S.pot + need);
     const pct = Math.round(raw * 100) + '%';
@@ -348,14 +354,14 @@
     } else if (st < 0.45 && need > potOdds * 3) {
       kind = 'fold';
       why = '要跟 ' + need + ' 枚，而奖池才 ' + S.pot + ' 枚，赔率太差，放弃。';
-    } else if (!pl.usedLife && S.round >= 2 && st > 0.88 && (pl.chips <= 4 || Math.random() < 0.10)) {
+    } else if (!pl.usedLife && S.round >= 2 && st > 0.88 && (pl.chips <= 4 || Rng.next() < 0.10)) {
       kind = 'life';
       why = '牌力 ' + pct + '，手上只剩 ' + pl.chips + ' 枚，与其慢慢被磨死，不如赌命搏一把。';
-    } else if (st > 0.82 && Math.random() < 0.55 && pl.chips > need + 1) {
+    } else if (st > 0.82 && Rng.next() < 0.55 && pl.chips > need + 1) {
       kind = 'raise';
-      amount = 1 + (Math.random() < 0.35 ? 1 : 0);
+      amount = 1 + (Rng.next() < 0.35 ? 1 : 0);
       why = '牌力 ' + pct + '，主动加注施压，顺便把奖池做大。';
-    } else if (st > 0.96 && Math.random() < 0.08 && pl.chips > 0) {
+    } else if (st > 0.96 && Rng.next() < 0.08 && pl.chips > 0) {
       kind = 'allin';
       why = '牌力 ' + pct + '，几乎是最好的一手，直接梭哈。';
     } else {
@@ -473,7 +479,10 @@
         const sc = meRow0.r.score ? meRow0.r.score.score : 0;
         A.fire({ type: 'shape', hands: meRow0.r.hands || [], score: sc,
                  seasons: new Set(cards.map(c => c.season)).size });
-        if (sc > (S.bestRoundScore || 0)) S.bestRoundScore = sc;
+        if (sc > (S.bestRoundScore || 0)) {
+          S.bestRoundScore = sc;
+          S.bestHand = { cards: cards.slice(), hands: (meRow0.r.hands || []).slice() };
+        }
       } else {
         const six = meRow0.r.sixteen;
         A.fire({ type: 'number', total: six.total, line: S.mode.bustLine, bust: six.bust });
@@ -693,7 +702,9 @@
 
     const btns = [
       { t: '再来一局', fn: function () { closeModal(); showMenu(); }, cls: 'primary' },
+      { t: '分享战绩图', fn: function (el) { shareResult(el); }, cls: '' },
       { t: '战报 · 复盘', fn: function () { if (window.Replay) Replay.openLast(); }, cls: 'ghost' },
+      { t: '复制挑战链接', fn: function (el) { copySeedLink(el); }, cls: 'ghost' },
       { t: '看排行榜', fn: showRank, cls: 'ghost' },
       { t: '看成就', fn: showAch, cls: 'ghost' }
     ];
@@ -718,13 +729,55 @@
         else FX.play('lose');
       }
     }
-    syncAndSubmit(me.chips);
+    syncAndSubmit(me.chips, boardOf(S.modeId));
+  }
+
+  // ---- 挑战链接：复制「同一副牌」分享链接（E1）----
+  function flashBtn(btn, txt) {
+    if (!btn) return;
+    const old = btn.textContent;
+    btn.textContent = txt;
+    setTimeout(function () { try { btn.textContent = old; } catch (e) { } }, 1600);
+  }
+  function copySeedLink(btn) {
+    if (!window.Rng || !S) return;
+    const link = window.Rng.shareUrl(S.seed, S.modeId);
+    window.Rng.copy(link,
+      function () { flashBtn(btn, '已复制 ✓'); if (window.FX) FX.play('click'); },
+      function () { flashBtn(btn, '复制失败'); });
+  }
+
+  // E4：多人局（经典 / 进阶）结算分享图
+  function shareResult(btn) {
+    if (!window.Share || !S) return;
+    const me = S.players[0];
+    const bh = S.bestHand;
+    window.Share.share({
+      mode: S.mode.name,
+      bigLabel: '最终金币',
+      bigValue: String(me.chips),
+      bigSub: '单局最高一手 ' + nfmtInt(S.bestRoundScore || 0) + ' 分',
+      cards: (bh && bh.cards) || [],
+      handText: (bh && bh.hands && bh.hands.length) ? bh.hands.join(' · ') : ''
+    }, btn);
   }
 
   /* ---------------- 成绩同步与排行榜 ---------------- */
   function byId(id) { try { return document.getElementById(id); } catch (e) { return null; } }
 
-  function syncAndSubmit(score) {
+  // 五个榜（E2）：board 1=经典 2=进阶 3=无尽 4=每日 5=成长，编号定死不再改
+  const BOARDS = [
+    { id: 1, name: '经典', sub: '最终金币' },
+    { id: 2, name: '进阶', sub: '最终金币' },
+    { id: 3, name: '无尽', sub: '大轮 × 金币' },
+    { id: 4, name: '每日', sub: '当日成绩' },
+    { id: 5, name: '成长', sub: '成就数' }
+  ];
+  const rankState = { board: 1, period: 'week', list: null, myRank: null, loading: false, reason: null };
+  function boardOf(modeId) { return modeId === 1 ? 1 : modeId === 2 ? 2 : (modeId === 4 ? 4 : 3); }
+  function boardName(b) { const o = BOARDS.find(x => x.id === b); return o ? o.name : ''; }
+
+  function syncAndSubmit(score, board) {
     const note = byId('submitNote');
     const setNote = function (t) { if (note) { try { note.textContent = t; } catch (e) { } } };
     (async function () {
@@ -737,69 +790,128 @@
           ? '⚠ 排行榜不可用 —— 打开「排行」面板看云能力自检'
           : '不在 B站 Toy 里，成绩只存在本机');
       }
-      const r = await TB.submitScore(score, { mode: S.modeId, best: S.bestRoundScore || 0 });
-      setNote(r.ok ? '✅ 成绩已提交到排行榜' : '⚠ 提交失败，可在「排行」面板重试');
+      const b = board || 1;
+      const r = await TB.submitScore(score, b);
+      setNote(r.ok ? '✅ 成绩已提交到「' + boardName(b) + '」榜' : '⚠ 提交失败，可在「排行」面板重试');
     })();
   }
 
-  function rankBodyHtml(listState) {
-    const TB = window.ToyBridge;
+  function rankBodyHtml(s) {
     const st = (window.Ach && Ach.S.stats) || {};
+    s = s || rankState;
     let h = '<div class="rank-wrap">';
-    h += '<div class="rank-mine"><div class="rm-t">我的最好成绩（本地记录）</div>' +
-      '<div class="rm-row">单局最高金币 <b>' + (st.bestCoins || 0) + '</b></div>' +
-      '<div class="rm-row">最高单回合得分 <b>' + (st.bestScore || 0) + '</b></div>' +
-      '<div class="rm-row">玩过 <b>' + (st.games || 0) + '</b> 局　·　赢下 <b>' + (st.roundsWon || 0) +
-      '</b> 个回合　·　成就 <b>' + (window.Ach ? Ach.count() : 0) + '/' +
-      (window.Ach ? Ach.LIST.length : 0) + '</b></div></div>';
+    h += '<div class="rank-tabs">';
+    BOARDS.forEach(function (b) {
+      h += '<button class="rank-tab' + (b.id === s.board ? ' on' : '') + '" data-board="' + b.id + '">' +
+        esc(b.name) + '<i>' + esc(b.sub) + '</i></button>';
+    });
+    h += '</div>';
+    h += '<div class="rank-period">';
+    [['week', '本周'], ['all', '总榜']].forEach(function (p) {
+      h += '<button class="rank-p' + (s.period === p[0] ? ' on' : '') + '" data-period="' + p[0] + '">' + p[1] + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="rank-mine"><div class="rm-t">我的成绩</div>';
+    if (s.myRank != null && s.myRank !== undefined) {
+      const rk = (s.myRank && (s.myRank.rank != null ? s.myRank.rank : (s.myRank.index != null ? s.myRank.index : s.myRank))) || '—';
+      h += '<div class="rm-row">线上名次 <b>第 ' + esc(String(rk)) + ' 名</b></div>';
+    }
+    h += '<div class="rm-row">本地：单局最高金币 <b>' + (st.bestCoins || 0) + '</b> · 最高单回合 <b>' + (st.bestScore || 0) + '</b> · 成就 <b>' +
+      (window.Ach ? Ach.count() : 0) + '/' + (window.Ach ? Ach.LIST.length : 0) + '</b>' +
+      (window.Daily ? ' · 连胜 <b>' + Daily.bestStreak() + '</b>' : '') + '</div></div>';
 
-    if (listState && listState.loading) {
-      h += '<div class="rank-list"><div class="rl-empty">正在读取线上榜单…</div></div>';
-    } else if (listState && listState.ok && listState.list.length) {
-      h += '<div class="rank-list"><div class="rl-t">线上榜单（单局最终金币）</div>';
-      listState.list.slice(0, 20).forEach(function (it, i) {
+    const bn = boardName(s.board);
+    if (s.loading) {
+      h += '<div class="rank-list"><div class="rl-empty">正在读取「' + esc(bn) + '」榜…</div></div>';
+    } else if (s.list && s.list.length) {
+      h += '<div class="rank-list"><div class="rl-t">「' + esc(bn) + '」线上榜单</div>';
+      s.list.slice(0, 20).forEach(function (it, i) {
         const nm = it.nickname || it.name || it.uname || it.nick || ('玩家' + (i + 1));
         const sc = it.score !== undefined ? it.score : (it.value !== undefined ? it.value : it.scoreValue);
         h += '<div class="rl-row"><span class="rl-i">' + (i + 1) + '</span><span class="rl-n">' +
           esc(nm) + '</span><span class="rl-s">' + esc(String(sc)) + '</span></div>';
       });
       h += '</div>';
-    } else if (listState && listState.ok) {
-      h += '<div class="rank-list"><div class="rl-empty">榜单还没有数据 —— 你就是第一个。</div></div>';
-    } else if (listState && listState.reason) {
-      h += '<div class="rank-list"><div class="rl-empty">' + esc(listState.reason) + '</div></div>';
+    } else if (s.list) {
+      h += '<div class="rank-list"><div class="rl-empty">「' + esc(bn) + '」榜还没有数据 —— 你就是第一个。</div></div>';
+    } else if (s.reason) {
+      h += '<div class="rank-list"><div class="rl-empty">' + esc(s.reason) + '</div></div>';
     }
     h += (window.Ach ? Ach.cloudStatusHtml() : '');
     h += '</div>';
     return h;
   }
 
+  function renderRank() {
+    const box = byId('rankBody');
+    if (box) { try { box.innerHTML = rankBodyHtml(rankState); } catch (e) { } }
+    bindRankTabs();
+  }
+  function bindRankTabs() {
+    const box = byId('rankBody');
+    if (!box || !box.querySelectorAll) return;
+    const tabs = box.querySelectorAll('[data-board]');
+    for (let i = 0; i < tabs.length; i++) {
+      (function (el) {
+        el.onclick = function () {
+          const b = parseInt(el.getAttribute('data-board'), 10);
+          if (b && b !== rankState.board) {
+            rankState.board = b; rankState.list = null; rankState.myRank = null; rankState.reason = null;
+            renderRank(); loadRank(); loadMyRank();
+          }
+        };
+      })(tabs[i]);
+    }
+    const ps = box.querySelectorAll('[data-period]');
+    for (let j = 0; j < ps.length; j++) {
+      (function (el) {
+        el.onclick = function () {
+          const p = el.getAttribute('data-period');
+          if (p && p !== rankState.period) {
+            rankState.period = p; rankState.list = null; rankState.reason = null;
+            renderRank(); loadRank();
+          }
+        };
+      })(ps[j]);
+    }
+  }
+
   function showRank() {
-    modal('排行榜', '<div id="rankBody">' + rankBodyHtml() + '</div>', [
-      { t: '刷新榜单', fn: function () { loadRank(); }, cls: 'ghost' },
+    rankState.board = rankState.board || 1;
+    rankState.list = null; rankState.myRank = null; rankState.reason = null;
+    modal('排行榜', '<div id="rankBody">' + rankBodyHtml(rankState) + '</div>', [
+      { t: '刷新', fn: function () { loadRank(); loadMyRank(); }, cls: 'ghost' },
       { t: '关闭', fn: closeModal, cls: 'primary' }
     ]);
+    bindRankTabs();
     loadRank();
+    loadMyRank();
   }
 
   async function loadRank() {
-    const box = byId('rankBody');
-    const put = function (s) { if (box) { try { box.innerHTML = rankBodyHtml(s); } catch (e) { } } };
     const TB = window.ToyBridge;
-    if (!TB) return put({ ok: false, reason: '未加载 Toy 适配层。' });
+    if (!TB) { rankState.reason = '未加载 Toy 适配层。'; renderRank(); return; }
     if (!TB.CAP.checked) TB.detect();
     if (!TB.CAP.rank) {
-      return put({
-        ok: false,
-        reason: TB.CAP.present
-          ? '检测到 Toy 容器，但排行榜方法不可用（看下方自检日志）。'
-          : '不在 B站 Toy 容器内 —— 线上排行榜要发布之后才能看到。'
-      });
+      rankState.reason = TB.CAP.present
+        ? '检测到 Toy 容器，但排行榜方法不可用（看下方自检日志）。'
+        : '不在 B站 Toy 容器内 —— 线上排行榜要发布之后才能看到。';
+      renderRank(); return;
     }
-    put({ loading: true });
-    const r = await TB.getRankList(20);
-    if (r.ok) put({ ok: true, list: r.list || [] });
-    else put({ ok: false, reason: '榜单读取失败：' + ((r.error && (r.error.message || r.error.type)) || '未知原因') });
+    rankState.loading = true; renderRank();
+    const r = await TB.getRankList(rankState.board, 20, rankState.period);
+    rankState.loading = false;
+    if (r.ok) { rankState.list = r.list || []; rankState.reason = null; }
+    else { rankState.list = null; rankState.reason = '榜单读取失败：' + ((r.error && (r.error.message || r.error.type)) || '未知原因'); }
+    renderRank();
+  }
+
+  async function loadMyRank() {
+    const TB = window.ToyBridge;
+    if (!TB || !TB.CAP.rank) { rankState.myRank = null; return; }
+    const r = await TB.getMyRank(rankState.board);
+    rankState.myRank = (r && r.ok) ? r.rank : null;
+    renderRank();
   }
 
   function showAch() {
@@ -903,12 +1015,13 @@
   }
 
   // ---- 菜单：三种玩法单选，共用一个「进入」 ----
-  let selectedMode = 2;
+  // E5（降门槛）：首次进入默认「经典 + 3 人」，不用先做选择就能开第一局。
+  let selectedMode = 1;
   try {
     let v = parseInt(localStorage.getItem('sw_lastMode'), 10);
     // 迁移旧编号：老「衍时」3 → 2，老「衍时纪」4 → 3，老「衍」2 直接并入新的衍时
     if (v === 3) v = 2; else if (v === 4) v = 3;
-    selectedMode = v || 2;
+    selectedMode = v || 1;
   } catch (e) { }
 
   // 故事只属于「经典 · 朔望月」：另外两个模式没有故事按钮。
@@ -1063,8 +1176,42 @@
       '<li>连续完成 <b>' + streak + '</b> 天</li>' +
       '<li>每天只有一次机会，错过就等明天。</li>' +
       '</ul></div>',
-      [{ t: '看排行榜', fn: function () { closeModal(); showRank(); }, cls: 'ghost' },
+      [{ t: '分享战绩图', fn: function (el) { shareDailyResult(el); }, cls: '' },
+       { t: '看排行榜', fn: function () { closeModal(); showRank(); }, cls: 'ghost' },
        { t: '关闭', fn: closeModal, cls: 'primary' }]);
+  }
+
+  // E4：每日挑战回顾（今天已打过时）的分享图
+  function shareDailyResult(btn) {
+    if (!window.Share || !window.Daily) return;
+    const t = Daily.today();
+    const r = Daily.played(t.date);
+    if (!r) return;
+    window.Share.share({
+      mode: '每日挑战 · 衍时纪',
+      bigLabel: '今日走到',
+      bigValue: '第 ' + (r.tier + 1) + ' 大轮',
+      bigSub: '累计 ' + nfmtInt(r.totalScore) + ' 分 · ' + (r.win ? '收手结算' : '止步'),
+      daily: { streak: Daily.streak() }
+    }, btn);
+  }
+
+  // ---- 挑战链接：?seed=&mode= 自动开局（E1）----
+  function autoStartFromUrl() {
+    let q = null;
+    try { q = new URLSearchParams(window.location.search); } catch (e) { }
+    if (!q || !q.get('mode')) return;
+    const qm = parseInt(q.get('mode'), 10);
+    if (qm === 1 || qm === 2) {
+      selectedMode = qm;
+      try { localStorage.setItem('sw_lastMode', String(qm)); } catch (e) { }
+      startGame(qm, parseInt($('playerCount').value, 10) || 3);
+    } else if (qm === 3) {
+      selectedMode = 3;
+      if (window.Rogue) { $('menu').style.display = 'none'; if ($('table')) $('table').style.display = 'none'; Rogue.start({ onExit: showMenu }); }
+    } else if (qm === 4) {
+      enterDaily();
+    }
   }
 
   function showTable() {
@@ -1856,7 +2003,8 @@
     const foot = document.createElement('div'); foot.className = 'mfoot';
     (btns || []).forEach(function (b) {
       const el = document.createElement('button');
-      el.className = 'btn ' + (b.cls || 'primary'); el.textContent = b.t; el.onclick = b.fn;
+      el.className = 'btn ' + (b.cls || 'primary'); el.textContent = b.t;
+      el.onclick = function () { b.fn(el); };
       foot.appendChild(el);
     });
     box.appendChild(h); box.appendChild(body); box.appendChild(foot);
@@ -1873,6 +2021,7 @@
   window.addEventListener('DOMContentLoaded', function () {
     showMenu();
     if (window.Ach) Ach.init();
+    if (window.Daily) Daily.init();
     $('quitBtn').onclick = function () { closeModal(); showMenu(); };
     if ($('roToggle')) $('roToggle').onclick = function () {
       roOpen = !roOpen;
@@ -1925,6 +2074,9 @@
     bindMute($('menuMuteBtn'));
     bindMusic($('musicBtn'), false);
     bindMusic($('menuMusicBtn'), true);
+
+    // ?seed=&mode= 挑战链接：自动进入对应模式（E1）
+    try { autoStartFromUrl(); } catch (e) { }
   });
 
   // 供无头测试使用
@@ -1948,6 +2100,8 @@
     enterDaily: enterDaily,
     showDailyResult: showDailyResult,
     updateDailyBtn: updateDailyBtn,
+    autoStartFromUrl: autoStartFromUrl,
+    copySeedLink: copySeedLink,
     MODES: MODES,
     selectMode: function (id) { selectedMode = id; return selectedMode; },
     viewText: viewText

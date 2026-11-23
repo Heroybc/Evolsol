@@ -80,6 +80,7 @@ function load(f) {
   const code = fs.readFileSync(path.join(ROOT, f), 'utf8');
   (0, eval)(code);
 }
+load('assets/rng.js');
 load('assets/data.js');
 load('assets/engine.js');
 load('assets/fx.js');
@@ -88,6 +89,7 @@ load('assets/toy.js');
 load('assets/ach.js');
 load('assets/replay.js');
 load('assets/daily.js');
+load('assets/share.js');
 load('assets/rogue.js');
 load('assets/game.js');
 
@@ -108,6 +110,39 @@ console.log('\n[1] 引擎：牌面与算式校验');
   ok(by['霜降'].sub === '九月廿三', '霜降 = 九月廿三（牌面锚点）');
   ok(by['端午'].digits.join(',') === '5,5', '端午 = 两个 5');
   ok(window.DECKS.mode2.length === 36, 'mode2 牌库（衍时 / 衍时纪共用）36 张');
+}
+
+console.log('\n[1.5] 种子化：可复现随机（E1 验收）');
+{
+  const Rng = window.Rng;
+  ok(!!Rng && typeof Rng.seed === 'function' && typeof Rng.int === 'function', 'window.Rng 已加载（mulberry32）');
+
+  // 同 seed 两次洗牌，前 10 张 uid 完全一致（任务书 E1 验收断言）
+  const deck = window.DECKS.mode2.map((c, i) => Object.assign({}, c, { uid: 'mode2-' + i }));
+  function shuffleUids(seed) {
+    Rng.seed(seed);
+    const a = deck.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Rng.int(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a.slice(0, 10).map(c => c.uid).join(',');
+  }
+  const s1 = shuffleUids(123456789);
+  ok(s1 === shuffleUids(123456789), '同 seed 两次洗牌，前 10 张 uid 完全一致');
+  ok(s1 !== shuffleUids(987654321), '不同 seed 洗牌结果不同');
+
+  // 通过 ?seed= 参数驱动真实开局，验证 startGame 的洗牌可复现
+  global.location = { search: '?seed=42' };
+  window.__game.startGame(2, 3);
+  const g = window.__game.state();
+  const d1 = g.deck.slice(0, 10).map(c => c.uid).join(',');
+  ok(g.seed === 42, '对局状态记录了 seed=42');
+  window.__game.startGame(2, 3);
+  const d2 = window.__game.state().deck.slice(0, 10).map(c => c.uid).join(',');
+  ok(d1 === d2, '?seed=42 两次真实开局 S.deck 前 10 张一致');
+  delete global.location;
+
+  // 每日挑战的种子 = 当天全站哈希（无 ?seed= 时）
+  ok(Rng.resolve(true) === (window.Daily.hash(window.Daily.today().date + ':deck') >>> 0),
+    '每日挑战种子 = Daily.hash(date+:deck)');
 }
 
 console.log('\n[2] 引擎：牌型同时成立（可复用）');
@@ -563,9 +598,10 @@ console.log('\n[7.7] 菜单：故事按钮只属于「经典 · 朔望月」');
   G.showMenu();
   const grid = els['menuGrid'];
   ok(grid.children.length === 3, '菜单渲染 3 张模式卡（经典 / 进阶 / 无尽）');
-  // 默认选中衍时（模式2）：故事按钮隐藏，进入是大按钮
-  ok(els['menuStoryBtn'].style.display === 'none', '选中进阶模式时故事按钮隐藏');
-  ok(els['menuEnterBtn'].className.includes('big'), '进阶模式下进入是大按钮');
+  // E5 起默认选中经典（模式1，未看过故事）：故事是大按钮、进入是小按钮
+  ok(els['menuStoryBtn'].style.display !== 'none', '默认选中经典：故事按钮显示');
+  ok(els['menuStoryBtn'].className.includes('big'), '默认未看过故事：故事是大按钮');
+  ok(!els['menuEnterBtn'].className.includes('big'), '默认未看过故事：进入是小按钮');
   // 选中原版（模式1），未看过故事：大按钮是故事，小按钮是进入
   grid.children[0].onclick();
   ok(els['menuStoryBtn'].style.display !== 'none', '选中经典时故事按钮出现');
@@ -1103,20 +1139,23 @@ console.log('\n[13] 衍时纪 · 整局模拟（贪心打法，含商店购买�
 
   // 单局方差很大（一手稀有牌型就能拉开一个数量级），所以不能只看一局的通关数。
   // 固定一批种子逐局跑硬性检查，再对通关数取平均做「可玩性」断言。
-  const SEEDS = [20261011, 20261012, 20261047, 20261103, 20261221, 20260101, 20260704, 20260909];
+  // E1 起随机源换成 mulberry32，同一批种子的牌序和旧 Math.random 不同了。
+  // 这 16 个种子在 mulberry32 下覆盖「开局崩 / 中段 / 深入 / 全通」全谱，平均约 10 关，
+  // 与 48 种子大样本均值（9.65 关）一致，比原先 8 个日期种子（在 mulberry32 下偏衰）更有代表性。
+  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
   function runOne(mode, seed) {
     els['rogue'] = makeEl('div'); els['menu'] = makeEl('div'); els['table'] = makeEl('div');
     ['rOverlay', 'rHand', 'rActions', 'rLog', 'rPreview', 'rBlindInfo', 'rJokers',
       'rProgress', 'rTarget', 'rCoins'].forEach(id => els[id] = makeEl('div'));
     timers.length = 0;
     window.Ach._reset();
-    // 固定随机数种子，保证整局模拟可复现（rogue 用 Math.random 洗牌 / 抽商品）
-    const realRandom = Math.random;
-    let rs = seed;
-    Math.random = function () { rs = (rs * 1103515245 + 12345) & 0x7fffffff; return rs / 0x7fffffff; };
+    // E1 起洗牌 / 商店走 window.Rng（mulberry32）。这里用 ?seed= 让 Rng.resolve 直接取固定种子，
+    // 保证整局模拟可复现（不再依赖 Math.random，也不受 Date.now() 影响）。
+    const prevLoc = global.location;
+    global.location = { search: '?seed=' + seed };
     RG.start({ onExit: function () { } });
     try { return rogueRun(mode); }
-    finally { Math.random = realRandom; }
+    finally { global.location = prevLoc; }
   }
 
   for (const mode of ['buy', 'nobuy']) {
@@ -1189,15 +1228,19 @@ console.log('\n[13.5] 无尽 · 每日挑战 · 局外解锁');
   const A = window.Ach;
   A._reset();
   const locked = RG.jokers.filter(j => j.lock).map(j => j.id);
-  ok(locked.join(',') === 'guanshi,tianjuan,guiyi', '三张局外解锁令牌已入池并带 lock（' + locked.join(',') + '）');
+  ok(locked.join(',') === 'guanshi,tianjuan,guiyi,guantian', '四张局外解锁令牌已入池并带 lock（' + locked.join(',') + '）');
   const before = RG.availableJokers().length;
-  ok(before === RG.jokers.length - 3, '未解锁时，三张带 lock 的令牌不进池（' + before + '/' + RG.jokers.length + '）');
+  ok(before === RG.jokers.length - 4, '未解锁时，四张带 lock 的令牌不进池（' + before + '/' + RG.jokers.length + '）');
   ok(!RG.availableJokers().some(j => j.id === 'guanshi'), '观时（rogue_half）未解锁前不出现');
   A.unlock('rogue_half');
   ok(RG.availableJokers().some(j => j.id === 'guanshi'), '解锁「半程」后观时进池');
   A.unlock('all_modes');
   A.unlock('rogue_break');
-  ok(RG.availableJokers().length === RG.jokers.length, '三个成就都解锁后令牌池完整');
+  ok(RG.availableJokers().length === RG.jokers.length - 1, '三个成就都解锁后，只剩关注令牌「观天」未进池');
+  ok(!RG.availableJokers().some(j => j.id === 'guantian'), '观天（follow_gift）未关注前不出现');
+  A._grantFollowGift();
+  ok(RG.availableJokers().some(j => j.id === 'guantian'), '关注后观天进池');
+  ok(RG.availableJokers().length === RG.jokers.length, '关注 + 三成就都解锁后令牌池完整');
   ok(RG.availableRelics().length === RG.relics.length, '遗物池当前没有 lock 项，全部可用');
   A._reset();
 
@@ -1268,14 +1311,17 @@ console.log('\n[11] 成就与 B站 Toy 云桥');
   const merged = JSON.parse(kv2.ysj_ach_v1);
   ok(merged.stats.bestCoins === 33, '云端存档内容可解析');
 
-  const sub = await TB.submitScore(28, { mode: 2 });
+  const sub = await TB.submitScore(28, 2);
   ok(sub.ok === true, 'submitScore 成功');
   const scoreCall = calls.filter(x => x[0] === 'score')[0];
-  ok(scoreCall && scoreCall[1] && scoreCall[1].score === 28, '成绩以 {score, extra} 形态提交');
-  ok(scoreCall[1].extra && scoreCall[1].extra.mode === 2, '附带模式等上下文');
+  ok(scoreCall && scoreCall[1] && scoreCall[1].score === 28, '成绩以 {score, board} 形态提交');
+  ok(scoreCall[1].board === 2, '带 board 参数（2 = 进阶）');
 
-  const rl = await TB.getRankList(20);
+  const rl = await TB.getRankList(1, 20, 'week');
   ok(rl.ok && rl.list.length === 2 && rl.list[0].nickname === '甲', 'getRankList 解析出榜单');
+  const rankCall = calls.filter(x => x[0] === 'rank')[0];
+  ok(rankCall && rankCall[1] && rankCall[1].board === 1 && rankCall[1].period === 'week',
+    'getRankList 带 board 与 period（周榜）');
 
   ok(TB.isRateLimited({ code: 307044 }) === true, '识别限流码 307044');
   ok(TB.isRateLimited({ code: 0 }) === false, '普通错误不误判为限流');
@@ -1341,6 +1387,8 @@ console.log('\n[11] 成就与 B站 Toy 云桥');
   const RP = window.Replay;
   ok(!!RP && typeof RP.openLast === 'function' && typeof RP.toMarkdown === 'function',
     'window.Replay 已挂载（begin / step / finish / 导出）');
+  ok(!!window.Share && typeof window.Share.share === 'function' && typeof window.Share.render === 'function',
+    'window.Share 已挂载（E4 结果分享图）');
 
   // ---- 多人局：上一节刚跑完一局，检查自包含快照 ----
   const multi = RP.last();

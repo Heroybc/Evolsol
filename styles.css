@@ -659,6 +659,19 @@ h1,h2,h3,.modename,.card .c-head{
 
 /* ================= 排行榜 / 云能力 ================= */
 .rank-wrap{font-size:.95rem}
+.rank-tabs{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
+.rank-tab{flex:1 1 auto;min-width:72px;border:1.5px solid var(--line);background:var(--paper2);
+  border-radius:9px;padding:8px 9px;cursor:pointer;text-align:left;font-family:inherit;
+  color:var(--ink);transition:border-color .15s,background .15s}
+.rank-tab i{display:block;font-style:normal;font-size:.7rem;color:var(--dim);margin-top:2px}
+.rank-tab:hover{border-color:var(--gold)}
+.rank-tab.on{border-color:var(--gold);background:var(--gold-soft)}
+.rank-tab.on i{color:var(--gold)}
+.rank-period{display:inline-flex;gap:7px;margin-bottom:12px}
+.rank-p{border:1px solid var(--line);background:var(--paper2);border-radius:16px;
+  padding:4px 13px;cursor:pointer;font-family:inherit;font-size:.8rem;color:var(--ink2);
+  transition:border-color .15s,background .15s,color .15s}
+.rank-p.on{border-color:var(--gold);background:var(--gold);color:#fff}
 .rank-mine{background:var(--gold-soft);border-radius:11px;padding:13px 17px;margin-bottom:16px}
 .rank-mine .rm-t{font-weight:700;color:var(--ink);margin-bottom:8px;letter-spacing:.08em}
 .rank-mine .rm-row{color:var(--ink2);line-height:1.95}

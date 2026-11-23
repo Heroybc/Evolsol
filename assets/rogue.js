@@ -19,7 +19,8 @@
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  const rnd = n => Math.floor(Math.random() * n);
+  const Rng = window.Rng || { next: () => Math.random(), int: n => Math.floor(Math.random() * n), resolve: () => Date.now() >>> 0, shareUrl: () => '', copy: () => {} };
+  const rnd = n => Rng.int(n);
   function shuffle(a) {
     a = a.slice();
     for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; }
@@ -187,7 +188,12 @@
       onScore: c => { const n = E.rareOf(c.hands).length; if (n) c.addChips(100 * n, '天眷'); } },
     { id: 'guiyi', n: '归一', s: '周而复始', r: 3, lock: 'rogue_break',
       text: '每过 1 大轮，倍率 ×1.5（可连乘累积）',
-      onScore: c => c.xMult(Math.pow(1.5, (c.run.tier || 0) + 1), '归一') }
+      onScore: c => c.xMult(Math.pow(1.5, (c.run.tier || 0) + 1), '归一') },
+
+    // ── 关注回馈（E3）：关注作者后解锁，限定进池（variety not power：多一条构筑路线）──
+    { id: 'guantian', n: '观天', s: '知时', r: 1, lock: 'follow_gift',
+      text: '每关第一次出牌，倍率 ×2',
+      onScore: c => { if (c.blind.playsUsed === 1) c.xMult(2, '观天'); } }
   ];
 
   /* ---------------- 符箓（一次性道具） ---------------- */
@@ -544,7 +550,10 @@
     const best = rpOn() ? bestPlayOf(B.hand) : null;
     const bestNames = best ? best.idx.map(i => B.hand[i].name) : [];
     B.score += res.score;
-    if (res.score > R.bestPlay) R.bestPlay = res.score;
+    if (res.score > R.bestPlay) {
+      R.bestPlay = res.score;
+      R.bestHand = { cards: played.slice(), hands: (res.hands || []).slice() };
+    }
     R.totalScore += res.score;
 
     // 先抓元素、起动画，再改状态
@@ -704,6 +713,39 @@
     ]);
   }
 
+  function flashBtn(btn, txt) {
+    if (!btn) return;
+    const old = btn.textContent;
+    btn.textContent = txt;
+    setTimeout(function () { try { btn.textContent = old; } catch (e) { } }, 1600);
+  }
+  function copySeedLink(btn) {
+    if (!window.Rng) return;
+    const link = window.Rng.shareUrl(R.seed, R.daily ? 4 : 3);
+    window.Rng.copy(link,
+      function () { flashBtn(btn, '已复制 ✓'); fx('click'); },
+      function () { flashBtn(btn, '复制失败'); });
+  }
+
+  // E4：闯关（无尽 / 每日）结算分享图
+  function shareResult(btn) {
+    if (!window.Share) return;
+    const tier = R.tier + 1;
+    const bh = R.bestHand;
+    const opts = {
+      mode: R.daily ? '每日挑战 · 衍时纪' : '无尽 · 衍时纪',
+      bigLabel: R.daily ? '今日走到' : '走到了',
+      bigValue: '第 ' + tier + ' 大轮',
+      bigSub: '累计 ' + nfmt(R.totalScore) + ' 分 · 剩余 ' + R.coins + ' 金币',
+      cards: (bh && bh.cards) || [],
+      handText: (bh && bh.hands && bh.hands.length) ? bh.hands.join(' · ') : ''
+    };
+    if (R.daily && window.Daily) {
+      opts.daily = { rank: null, streak: window.Daily.bestStreak() };
+    }
+    window.Share.share(opts, btn);
+  }
+
   function endRun(win, kind) {
     R.over = true; R.win = !!win; R.endType = kind || (win ? 'clear' : 'fail');
     fx(win ? 'win' : 'lose');
@@ -720,6 +762,16 @@
       } catch (e) { }
     }
     const tier = R.tier + 1;   // 抵达的第几大轮（结算时已走完当前轮，故 +1）
+
+    // E2：闯关成绩按 board 提交（无尽=3，每日=4），分数 = 抵达大轮 × 1000 + 剩余金币，
+    // 让榜单上能直接看出「走到第几轮」。失败 / 收手都在这里结算一次。
+    const TBR = window.ToyBridge;
+    if (TBR) {
+      try {
+        if (!TBR.CAP.checked) TBR.detect();
+        if (TBR.CAP.rank) TBR.submitScore(tier * 1000 + R.coins, R.daily ? 4 : 3);
+      } catch (e) { }
+    }
 
     const head = win
       ? (kind === 'cashout' ? '收手 · 结算于第 ' + tier + ' 大轮' : '破局 · 走完了基础 24 关')
@@ -743,7 +795,7 @@
             '剩余金币：' + R.coins,
             '节令牌：' + R.jokers.length + ' 张' + (jn ? '（' + jn + '）' : '')
           ],
-          note: '无尽 · 衍时纪：最终成绩按剩余金币计入排行榜（和另外三个模式同一个榜）。'
+          note: (R.daily ? '每日挑战：成绩按「抵达大轮 × 1000 + 剩余金币」计入每日榜。' : '无尽 · 衍时纪：成绩按「抵达大轮 × 1000 + 剩余金币」计入无尽榜。')
         });
       } catch (e) { }
     }
@@ -756,9 +808,12 @@
       '<li>累计得分 <b>' + nfmt(R.totalScore) + '</b>，单次最高 <b>' + nfmt(R.bestPlay) + '</b></li>' +
       '<li>剩余金币 <b>' + R.coins + '</b>，节令牌 <b>' + R.jokers.length + '</b> 张</li>' +
       '<li>通过关卡 <b>' + R.blindsCleared + '</b>' + (win ? '（基础 24 关 + 无尽 ' + Math.max(0, R.blindsCleared - 24) + ' 关）' : '') + '</li>' +
-      '</ul><p class="tiny">最终成绩按剩余金币计入排行榜（和另外三个模式同一个榜）。</p></div>',
+      '</ul><p class="tiny">成绩按「抵达大轮 × 1000 + 剩余金币」计入' +
+      (R.daily ? '每日挑战榜' : '无尽榜') + '。</p></div>',
       [{ t: '再来一局', cls: 'primary', fn: function () { closePanel(); start(cb); } },
+       { t: '分享战绩图', cls: '', fn: function (el) { shareResult(el); } },
        { t: '战报 · 复盘', cls: '', fn: function () { if (window.Replay) Replay.openLast(); } },
+       { t: '复制挑战链接', cls: '', fn: function (el) { copySeedLink(el); } },
        { t: '返回菜单', cls: 'ghost', fn: function () { closePanel(); if (cb.onExit) cb.onExit(); } }]);
   }
 
@@ -771,7 +826,7 @@
     const t = R.tier;
     const w = [Math.max(12, 52 - t * 5), 28 + t * 1.5, 15 + t * 2.5, 5 + t * 1];
     const sum = w[0] + w[1] + w[2] + w[3];
-    let x = Math.random() * sum;
+    let x = Rng.next() * sum;
     for (let i = 0; i < 4; i++) { x -= w[i]; if (x <= 0) return i; }
     return 0;
   }
@@ -1306,7 +1361,7 @@
       const el = document.createElement('button');
       el.className = 'btn ' + (b.cls || 'primary');
       el.textContent = b.t;
-      el.onclick = b.fn;
+      el.onclick = function () { b.fn(el); };
       foot.appendChild(el);
     });
     box.appendChild(h); box.appendChild(body); box.appendChild(foot);
@@ -1491,17 +1546,22 @@
       interestCap: 5, rerollCost: 5, priceMul: 1, priceUpNext: false,
       targetMul: 1, coinMul: 1,
       blindsCleared: 0, playsTotal: 0, totalScore: 0, bestPlay: 0,
-      _bonus: 0, over: false, win: false, endless: false, daily: false
+      _bonus: 0, over: false, win: false, endless: false, daily: false, seed: 0
     };
     for (const k in E.SCORE_TABLE) R.up[k] = 0;
     SHOP = null;
     applyDaily(opts.daily);
+    // 种子：?seed= 挑战链接优先，每日挑战走当天全站哈希，否则随机（E1）
+    const seed = Rng.resolve(!!R.daily);
+    Rng.seed(seed);
+    R.seed = seed;
     ach({ type: 'rogueStart', daily: !!R.daily });
     if (window.Replay) {
       try {
         const dn = R.daily ? '每日挑战 · 衍时纪' : '无尽 · 衍时纪';
         Replay.begin({
           kind: 'rogue', modeId: R.daily ? 4 : 3, modeName: dn,
+          seed: seed,
           rule: R.daily ? '每日挑战 · 固定条件 · 单人构筑' : '基础 8 大轮 × 3 关 + 无尽加码 · 4 次出牌 · 商店构筑',
           desc: '单人闯关：底分 × 倍率 × 令牌倍率，基础 24 关，之后目标分按指数继续加码。战报会记下每一次出牌、弃牌与商店决策。'
         });

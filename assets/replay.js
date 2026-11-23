@@ -5,9 +5,9 @@
  *   · BBZ：不重跑引擎，而是把「当时看到什么、做了什么、结算成什么」存成快照，
  *          复盘时一页一页翻。
  *
- * 本作的随机数没有做种子化（洗牌 / 商店 / AI 都用 Math.random），
- * 因此不做「种子 + 动作序列」的真实回放，只做**自包含的分析型战报**：
- * 每一步都带当时的牌、算式、牌型、金币与判断依据，换设备也看得懂。
+ * 本作从 E1 起做了种子化（assets/rng.js，mulberry32），洗牌 / 商店 / AI 都可复现。
+ * 战报仍以「自包含快照」为主（每一步都带当时的牌、算式、牌型、金币与判断依据），
+ * 但每局头部会记下随机种子，复盘面板可「复制种子链接」让朋友打开同一副牌。
  *
  * 记录体积不大：一局闯关约 80–150 步，JSON 约 30–80 KB。
  * 最近 6 局存在 localStorage；写满时只保留最新一局，绝不因为存档失败影响对局。
@@ -111,6 +111,7 @@
       kind: meta.kind === 'rogue' ? 'rogue' : 'multi',
       modeId: meta.modeId || 0,
       modeName: meta.modeName || '衍时纪 · 朔望月',
+      seed: meta.seed != null ? (meta.seed >>> 0) : null,
       meta: {
         players: meta.players || [],
         rule: meta.rule || '',
@@ -275,6 +276,9 @@
       (r.score != null ? '<div class="rp-sum"><span>' + esc(r.scoreLabel || '成绩') +
         '</span><b class="gold">' + nfmt(r.score) + '</b></div>' : '') +
       '</div>';
+    if (run.seed != null) {
+      h += '<div class="rp-seed">随机种子 <b>#' + run.seed + '</b>　·　用「复制种子链接」可让朋友打开同一副牌</div>';
+    }
     if (r.lines && r.lines.length) {
       h += '<ul class="rp-rul">' + r.lines.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
     }
@@ -333,6 +337,7 @@
   function handleAct(act, el, e) {
     const run = view && view.run;
     if (act === 'close') return close();
+    if (act === 'seedlink') return seedLink();
     if (act === 'prev') return goTo((view ? view.i : 0) - 1);
     if (act === 'next') return goTo((view ? view.i : 0) + 1);
     if (act === 'first') return goTo(0);
@@ -367,6 +372,31 @@
       overlay.innerHTML = '';
     }
     view = null;
+  }
+
+  // 复制「同一副牌」挑战链接（E1）：种子固定，对方打开就是同一副牌
+  function seedLink() {
+    if (!view || !view.run || view.run.seed == null) return;
+    if (!window.Rng) return;
+    const link = window.Rng.shareUrl(view.run.seed, view.run.modeId);
+    window.Rng.copy(link,
+      function () { toast('已复制种子链接：对方打开就是同一副牌'); },
+      function () { toast('复制失败，请手动复制'); });
+  }
+  function toast(t) {
+    try {
+      const ov = ensureOverlay();
+      let el = ov.querySelector && ov.querySelector('.rp-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'rp-toast';
+        el.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);background:#2a2333;color:#f5ead0;padding:8px 16px;border-radius:999px;font-size:13px;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.35);transition:opacity .3s';
+        ov.appendChild(el);
+      }
+      el.textContent = t;
+      el.style.opacity = '1';
+      setTimeout(function () { el.style.opacity = '0'; }, 1800);
+    } catch (e) { }
   }
 
   function open(run) {
@@ -462,6 +492,7 @@
       '<button class="rp-nb" data-act="next"' + (i >= n ? ' disabled' : '') + '>下一步 ▶</button>' +
       '<button class="rp-nb" data-act="last"' + (i >= n ? ' disabled' : '') + ' title="最后一步">⏭</button>' +
       '</div><div class="rp-acts">' +
+      (run.seed != null ? '<button class="btn tiny ghost" data-act="seedlink">复制种子链接</button>' : '') +
       '<button class="btn tiny primary" data-act="export">导出战报</button>' +
       '<button class="btn tiny ghost" data-act="close">关闭</button>' +
       '</div></footer>' + exp + '</div>';
