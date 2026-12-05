@@ -1,5 +1,7 @@
-// 卡牌插画映射：卡名 → 插画路径（由 art/cards/final 导出，320×320 WebP）
+// 卡牌插画映射：卡名 → 插画路径（由 art/cards/final 导出，320×320 JPG）
 // 画风：剪纸叠层；四季主色与 styles.css 的 .card.s-* 边框色一致。
+// 用 JPG 而非 WebP：Toy 跑在 APP / 微信内置 WebView 里，老版本对 WebP 支持不保证；
+// JPG 36 张共 668KB（WebP 是 338KB），多 330KB 换零兼容风险，值。
 // 生成方式见 art/cards/PROMPT.md。
 (function (root) {
   'use strict';
@@ -15,7 +17,7 @@
   /** 取某张牌的插画路径；没有则返回空串（调用方据此决定是否渲染插画层） */
   function cardArt(name) {
     var id = ART[name];
-    return id ? 'assets/cards/' + id + '.webp' : '';
+    return id ? 'assets/cards/' + id + '.jpg' : '';
   }
 
   /**
