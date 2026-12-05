@@ -969,6 +969,7 @@
       '<div class="c-order">' + (card.order ? esc(card.season) + card.order : '彩') + '</div>' +
       '<div class="c-date">' + esc(card.sub) + '</div>' +
       (plain ? '' : '<div class="c-digits">' + card.digits.join('·') + '</div>');
+    if (window.CardArt) window.CardArt.attachArt(d, card.name);
     if (opts.badge) {
       const b = document.createElement('div'); b.className = 'c-badge'; b.textContent = opts.badge; d.appendChild(b);
     }
@@ -1948,9 +1949,11 @@
     let grid = '<div class="deckgrid">';
     for (const c of all) {
       if (seen[c.uid]) seenN++;
+      const art = window.CardArt ? window.CardArt.cardArt(c.name) : '';
       grid += '<div class="dchip ' + seasonClass(c.season) + (c.type === '节日' ? ' fest' : '') +
         (seen[c.uid] ? ' seen' : '') + (mine[c.uid] ? ' mine' : '') +
         '" title="' + esc(c.name + '　' + c.sub) + '">' +
+        (art ? '<span class="dc-art" style="background-image:url(\'' + art + '\')"></span>' : '') +
         '<span class="dc-n">' + esc(c.name) + '</span>' +
         '<span class="dc-d">' + c.digits.join('·') + '</span>' +
         '<span class="dc-p">' + (S.modeId === 1 ? c.sum : c.dayPoint) + '</span></div>';

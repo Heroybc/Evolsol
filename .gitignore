@@ -31,6 +31,19 @@ _tools/sec3_new.md
 朔望月-海报视觉.miora
 朔望月-海报视觉_assets/
 
+# 卡牌插画设计源文件：2048² 原图 + 中间产物约 436MB，不进仓库。
+# 运行时用的是 assets/cards/ 里 320px 的 WebP（36 张共 338KB）。
+# 复现方式见 art/cards/PROMPT.md。
+art/cards/raw/
+art/cards/raw_v2/
+art/cards/raw_v3/
+art/cards/final/
+art/cards/pilot/
+art/cards/fix_probe/
+art/cards/style-test/
+art/cards/*.jpg
+art/cards/*.json
+
 # Older one-off simulation scripts
 _tools/sim_v2.py
 _tools/sim_point.py

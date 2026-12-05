@@ -1108,6 +1108,7 @@
       '<div class="c-order">' + (card.order ? esc(card.season) + card.order : '彩') + '</div>' +
       '<div class="c-date">' + esc(card.sub) + '</div>' +
       '<div class="c-digits">' + card.digits.join('·') + '</div>';
+    if (window.CardArt) window.CardArt.attachArt(d, card.name);
     return d;
   }
   function seasonCls(s) { return { '春': 's-spring', '夏': 's-summer', '秋': 's-autumn', '冬': 's-winter' }[s] || ''; }
