@@ -29,6 +29,7 @@ const MUSIC_NAMES := ["", "月升", "登临"]
 const EMOJI_STRIP := ["🌙", "🌕", "🌗", "⚖", "💀", "📜", "💭", "👁", "🏁", "▸", "▾"]
 
 var _top_inset := 0.0          # 逻辑像素
+var _bottom_inset := 0.0       # 逻辑像素（App 沉浸态底部安全区）
 var _css_scale := 1.0
 var _logical := Vector2(1280, 800)
 var _base_size := Vector2i(1280, 800)
@@ -63,6 +64,7 @@ func _ready() -> void:
 	_setup_music()
 	_apply_responsive_mode()
 	_top_inset = _compute_top_inset()
+	_bottom_inset = _compute_bottom_inset()
 	if not get_window().size_changed.is_connected(_on_window_resized):
 		get_window().size_changed.connect(_on_window_resized)
 	_build_root()
@@ -81,6 +83,12 @@ func _window_css_size() -> Vector2:
 	if OS.has_feature("web"):
 		var js: Variant = Engine.get_singleton("JavaScriptBridge")
 		if js != null:
+			# 容器适配层（tools/web_adapter.js）会把 App 可见区收敛为 __EVOL_CSS()
+			var cs: Variant = js.eval("(function(){try{var c=window.__EVOL_CSS&&window.__EVOL_CSS();return c?(c[0]+'x'+c[1]):'';}catch(e){return '';}})()", true)
+			if cs != null:
+				var ps := str(cs).split("x")
+				if ps.size() == 2 and float(ps[0]) > 0.0 and float(ps[1]) > 0.0:
+					return Vector2(float(ps[0]), float(ps[1]))
 			var w: Variant = js.eval("window.innerWidth", true)
 			var h: Variant = js.eval("window.innerHeight", true)
 			if w != null and h != null and float(w) > 0.0 and float(h) > 0.0:
@@ -145,11 +153,32 @@ func _compute_top_inset() -> float:
 			var custom: Variant = js.eval("(function(){try{var v=new URLSearchParams(location.search).get('top_inset');return v===null?-1:parseInt(v,10);}catch(e){return -1;}})()", true)
 			if custom != null and float(custom) >= 0.0:
 				return clampf(float(custom), 0.0, 300.0)
+			# B站 App 容器：直接用 SDK 返回的 safeArea.top（CSS px）
+			var satop: Variant = js.eval("(typeof window.__EVOL_SAFE_TOP==='number')?window.__EVOL_SAFE_TOP:-1", true)
+			if satop != null and float(satop) >= 0.0:
+				var csw := _window_css_size().x
+				if csw > 1.0 and _logical.x > 1.0:
+					return clampf(float(satop) * _logical.x / csw, 0.0, 300.0)
 			var host_w: Variant = js.eval("(function(){try{var s=(location.hostname+location.pathname+location.search+String(document.referrer||'')).toLowerCase();var hit=window.self!==window.top||s.indexOf('bilibili')>=0||s.indexOf('/toy/')>=0||s.indexOf('taptap')>=0||s.indexOf('tap.io')>=0;return hit?(window.innerWidth||0):0;}catch(e){return 0;}})()", true)
 			var css_w: float = float(host_w) if host_w != null else 0.0
 			if css_w > 1.0 and _logical.x > 1.0:
 				return TOP_SAFE_CSS * _logical.x / css_w
 	return 0.0
+
+
+func _compute_bottom_inset() -> float:
+	if not OS.has_feature("web"):
+		return 0.0
+	var js: Variant = Engine.get_singleton("JavaScriptBridge")
+	if js == null:
+		return 0.0
+	var s: Variant = js.eval("(typeof window.__EVOL_SAFE_BOTTOM==='number')?window.__EVOL_SAFE_BOTTOM:-1", true)
+	if s == null or float(s) < 0.0:
+		return 0.0
+	var csw := _window_css_size().x
+	if csw <= 1.0 or _logical.x <= 1.0:
+		return 0.0
+	return clampf(float(s) * _logical.x / csw, 0.0, 300.0)
 
 
 func _on_window_resized() -> void:
@@ -162,6 +191,7 @@ func _on_window_resized() -> void:
 		return
 	_apply_responsive_mode()
 	_top_inset = _compute_top_inset()
+	_bottom_inset = _compute_bottom_inset()
 	_render()
 
 
@@ -347,7 +377,7 @@ func _apply_margins() -> void:
 	_margin.add_theme_constant_override("margin_left", side)
 	_margin.add_theme_constant_override("margin_right", side)
 	_margin.add_theme_constant_override("margin_top", int(round(_top_inset_l() + (6.0 if _compact else 14.0))))
-	_margin.add_theme_constant_override("margin_bottom", 6 if _compact else 14)
+	_margin.add_theme_constant_override("margin_bottom", int(round(_bottom_inset + (6.0 if _compact else 14.0))))
 
 
 # ============================================================
@@ -2520,4 +2550,5 @@ func debug_set_viewport(css: Vector2, inset: float) -> void:
 		w.size = Vector2i(int(css.x), int(css.y))
 	_apply_responsive_mode()
 	_top_inset = _compute_top_inset()
+	_bottom_inset = _compute_bottom_inset()
 	_render()

@@ -71,11 +71,13 @@ Evolsola/                  Godot 4.8 重制版《衍时纪 · 朔望新章》（
 
 同一套牌库、规则与确定性随机源的 Godot 4.8 移植版，界面与输入重做：三个模式全开（含**无尽 · 衍时纪**、
 **每日挑战**、**成就**、**战报复盘**），36 张卡图、4 页漫画、主视觉、图标与海报全部重绘为「哥特手绘 · 中式萌」，
-面向桌面与手机竖屏 / 横屏并适配 B 站 Toy 顶部悬浮条。
+卡面为即梦哥特尖拱窗卡框 + 思源宋体牌名 / 数字铭牌，面向桌面与手机竖屏 / 横屏并适配 B 站 Toy 顶部悬浮条
+与 App 内全屏容器（`tools/web_adapter.js` 读 `toy-sdk` 的 `viewport` / `safeArea`）。
 
 - 在线试玩：<https://www.bilibili.com/toy/yanshiji-shuowang/index.html>
 - 工程说明、测试与导出命令见 [Evolsola/README.md](Evolsola/README.md)。
-- 重绘素材的后处理脚本在 `art/gothic/apply.py`（图片）与 `_subset.py`（字体子集）；2K/3K 原始生成图不进仓库。
+- 重绘素材的后处理脚本在 `art/gothic/apply.py`（图片）、`make_card_frames.py`（卡框 / 卡背）与
+  `_subset.py` / `_subset_serif.py`（字体子集）；2K/3K 原始生成图不进仓库。
 
 ## 许可
 

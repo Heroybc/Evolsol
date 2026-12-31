@@ -63,6 +63,8 @@ art/gothic/raw/
 art/gothic/review/
 art/gothic/pilot/
 art/gothic/gen_all.py
+art/gothic/_frame_v2.py
+art/gothic/preview_cards.py
 art/gothic/*.json
 art/gothic/*.log
 art/gothic/*.txt

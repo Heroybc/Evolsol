@@ -43,8 +43,10 @@ Evolsola/
     tests/       selftest.gd · parity.gd · uitest.gd · shot.gd
   data/          game_data.json（从 ../assets/data.js + engine.js 导出）
                  parity_trace.json（JS 轨迹，仅测试用）
-  tools/         export_data.js · parity_trace.js · web_check.mjs · make_poster.py（封面合成）
-  assets/        cards/ comic/ audio/ fonts/（Noto Sans SC 子集 + OFL）icon_small.png menu-hero.jpg
+  tools/         export_data.js · parity_trace.js · web_check.mjs · web_app_check.mjs（模拟 B 站 App 容器）
+                 web_adapter.js（注入 Web 包的容器适配层）· pack_web.py（注入 + 打 zip）· make_poster.py（封面合成）
+  assets/        cards/ comic/ audio/ frames/（即梦卡框 + 卡背）fonts/（Noto Sans SC / 思源宋体牌面子集 + OFL）
+                 icon_small.png menu-hero.jpg
   poster_1200x900.jpg（上传用封面）
   build/         web/（导出的 Web 包）· evolsola-web.zip（上传用）
 ```
@@ -59,7 +61,15 @@ Evolsola/
   金色标题与底栏文字 / 金线边框，输出 `poster_1200x900.jpg`（根目录 `toy-poster-1200x900.png` 为同一张图）。
 - 字体：`assets/fonts/NotoSansSC-Subset.woff2` 用 `python art/gothic/_subset.py` 从系统
   `NotoSansSC-VF.ttf`（wght 400）按 `Evolsola/scripts/**/*.gd` + `data/*.json` 里出现的全部字符重新子集化
-  （新增文案出现缺字时重跑即可）。
+  （新增文案出现缺字时重跑即可）；牌面牌名 / 数字 / 日期用 `assets/fonts/NotoSerifSC-Card.woff2`
+  （`python art/gothic/_subset_serif.py`，从 `NotoSerifSC-VF.ttf` wght 650 只取牌名与日期用字，约 18 KB）。
+- 卡牌：`assets/frames/frame_{spring,summer,autumn,winter,festival}.png`（240×360 RGBA，哥特尖拱窗卡框，
+  青色玻璃区抠成透明孔）+ `card_back.png`（卡背），由 `python art/gothic/make_card_frames.py` 从
+  `art/gothic/raw/frame_*_v2.png` / `card_back.png` 处理：识别玻璃 mask 抠洞（含去青边）、把 AI 画的空心圆章
+  扩散抹平、切圆角；每张框的牌名落点 / 铭牌位置写入 `art/gothic/frames_layout.json`，并同步进
+  `scripts/ui/card_view.gd` 的 `FRAMES` 表。牌面结构：圆角底托 + 投影 → 插画 cover 裁切铺进拱窗 → 卡框贴图
+  → 宋体牌名（落绶带）/ 左上季序角标 / 右上明暗角标 / 底部铭牌（非经典显示 `数字·数字`，经典显示中文日期）。
+  牌面比例 2:3：桌面 92×138（小 68×102），手机紧凑 78×117（小 56×84）。
 
 ## 单一真源与规则等价
 
@@ -77,8 +87,9 @@ Evolsola/
 python <skill>/scripts/godot_lint.py Evolsola                 # 0 errors / 0 warnings
 godot --headless --path Evolsola res://scenes/Selftest.tscn   # SELFTEST OK: checks=194
 godot --headless --path Evolsola res://scenes/Parity.tscn     # PARITY OK: cases=18
-godot --headless --path Evolsola res://scenes/UITest.tscn     # UI SMOKE TEST PASS: checks=1111
-node Evolsola/tools/web_check.mjs                             # 真实 Chrome 无头：启动 + 安全区对照
+godot --headless --path Evolsola res://scenes/UITest.tscn     # UI SMOKE TEST PASS: checks=1114
+node Evolsola/tools/web_check.mjs                             # 真实 Chrome 无头：启动 + 安全区对照（4 checks）
+node Evolsola/tools/web_app_check.mjs                         # 模拟 B 站 App 容器（980 宽 iframe / 底部被占）：8 checks
 ```
 
 - `Selftest`：数据 / 随机源 / 牌型与稀有档 / 十六点 / combo / 计分 / 整局筹码守恒与同种子复现。
@@ -100,8 +111,14 @@ node Evolsola/tools/web_check.mjs                             # 真实 Chrome �
 - 顶部安全区 `TOP_SAFE_CSS = 52`（CSS 像素，宿主悬浮条 44px + 8px 余量），换算成逻辑像素
   `52 × 逻辑宽 / CSS 宽` 后加到 `_margin.margin_top`，弹窗居中容器 `offset_top` 同步让出。
 - 检测优先级：环境变量 `EVOLSOLA_TOP_INSET`（逻辑像素，测试用）> URL `?top_inset=N`（`0` 强制关闭）>
-  JS 检测（iframe / `window.self!==window.top` / host 或 path 含 `bilibili`、`/toy/`、`taptap`、`tap.io`）
-  > 0（独立打开不预留）。
+  B 站 App 容器安全区（`window.__EVOL_SAFE_TOP/BOTTOM`，见下）> JS 检测（iframe / `window.self!==window.top` /
+  host 或 path 含 `bilibili`、`/toy/`、`taptap`、`tap.io`）> 0（独立打开不预留）。
+- **B 站 App 竖屏出界修复**：`tools/web_adapter.js` 由 `tools/pack_web.py` 注入 `build/web/index.html`。
+  在 App 内动态加载官方 `toy-sdk.js`，用 `toy.getContainerState()` / `toy.onContainerChange()` 的
+  `viewport`（CSS px）与 `safeArea` 约束页面：覆盖 `window.innerWidth/innerHeight`、给 `html/body` 定宽高，
+  Godot 轮询到尺寸变化后自动重设 canvas；`safeArea` 写入 `window.__EVOL_SAFE_TOP/BOTTOM`，`app.gd` 换算成
+  逻辑像素加到 `_margin` 顶 / 底（`_compute_top_inset` / `_compute_bottom_inset`），`_window_css_size()`
+  优先读 `window.__EVOL_CSS()`。App 外（无 `toy` 或调用抛 `unsupported`）保持原生行为不变。
 - 手机横屏高度只有 ~300：牌桌把「HUD + 自己的手牌/时间轴 + 对手 + 算分明细」放进纵向拖动滚动区，
   顶栏与行动栏固定；菜单把主视觉与模式卡放进滚动区，「人数 + 进入」固定在视口底部。
 
@@ -111,7 +128,7 @@ node Evolsola/tools/web_check.mjs                             # 真实 Chrome �
 godot --headless --path Evolsola --import
 mkdir -p Evolsola/build/web
 godot --headless --path Evolsola --export-release "Web" build/web/index.html
-python <skill>/scripts/pack_web_zip.py Evolsola/build/web Evolsola/build/evolsola-web.zip
+python Evolsola/tools/pack_web.py     # 注入 web_adapter.js + 打 evolsola-web.zip（排除 *.import）
 
 # 首次创建（slug 发布后不可改）；日常更新走 toy update <id> build/evolsola-web.zip
 toy create Evolsola/build/evolsola-web.zip --title "衍时纪 · 朔望新章" --slug yanshiji-shuowang \
@@ -120,8 +137,8 @@ toy create Evolsola/build/evolsola-web.zip --title "衍时纪 · 朔望新章" -
 ```
 
 - 单线程 Web 导出（`variant/thread_support=false`），宿主没有 COOP/COEP 也能启动。
-- 卡图 / 漫画 / 封面用有损 WebP 导入（`compress/mode=1, lossy_quality=0.85`），`index.pck` 约 6.2 MB，
-  zip 约 15.2 MB（其中 wasm 压缩后 9.1 MB）。
+- 卡图 / 漫画 / 封面用有损 WebP 导入（`compress/mode=1, lossy_quality=0.85`）；卡框 PNG 开 mipmap
+  （`mipmaps/generate=true`）。`index.pck` 约 7.6 MB，zip 约 17.0 MB（其中 wasm 压缩后 9.1 MB）。
 - `exclude_filter` 排除全部测试脚本/场景、`tools/*`、`*.md`、`data/parity_trace.json`、`build/*`；
   pck 已核验不含 selftest / parity_trace / 测试场景。
 

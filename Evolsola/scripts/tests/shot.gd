@@ -167,7 +167,7 @@ func _ready() -> void:
 			app._show_rogue_cards()
 	elif mode != "menu" and mode != "rules":
 		app._screen = "table"
-		Game.start_game(2, 3, seed_val)
+		Game.start_game(int(OS.get_environment("EVOLSOLA_SHOT_GAMEMODE")) if OS.get_environment("EVOLSOLA_SHOT_GAMEMODE") != "" else 2, 3, seed_val)
 		if mode == "table":
 			_advance_to_human()
 		elif mode == "showdown":
