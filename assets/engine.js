@@ -511,7 +511,7 @@
 
     const ctx = {
       chips: chips, addMult: addMult, times: times, digitSum: digitSum,
-      sameSeason: Math.max(0, ...Object.values(countMap(cards.map(c => c.season)))),
+      sameSeason: Math.max(0, ...countMap(cards.map(c => c.season)).values()),
       has15: cards.some(c => c.d === 15),
       twoPairUp: hands.includes('两对') || hands.includes('葫芦') || hands.includes('四条'),
       threeUp: hands.includes('三条') || hands.includes('葫芦') || hands.includes('四条') || hands.includes('同花顺'),

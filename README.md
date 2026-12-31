@@ -57,14 +57,25 @@ python _tools/pack_and_cover.py
 ## 目录
 
 ```text
-index.html                 页面入口
+index.html                 页面入口（HTML 原版）
 styles.css                 界面样式
 assets/                    牌库、引擎、界面逻辑、战报、音效与美术资源
 _tools/test_game.js        无头回归测试
 _tools/pack_toy.js         Toy 打包与静态检查
 _tools/pack_and_cover.py   ZIP 打包与备用封面生成
 衍时纪-朔望-规则.md         完整规则书
+Evolsola/                  Godot 4.8 重制版《衍时纪 · 朔望新章》（见下）
 ```
+
+## Godot 重制版（`Evolsola/`）
+
+同一套牌库、规则与确定性随机源的 Godot 4.8 移植版，界面与输入重做：三个模式全开（含**无尽 · 衍时纪**、
+**每日挑战**、**成就**、**战报复盘**），36 张卡图、4 页漫画、主视觉、图标与海报全部重绘为「哥特手绘 · 中式萌」，
+面向桌面与手机竖屏 / 横屏并适配 B 站 Toy 顶部悬浮条。
+
+- 在线试玩：<https://www.bilibili.com/toy/yanshiji-shuowang/index.html>
+- 工程说明、测试与导出命令见 [Evolsola/README.md](Evolsola/README.md)。
+- 重绘素材的后处理脚本在 `art/gothic/apply.py`（图片）与 `_subset.py`（字体子集）；2K/3K 原始生成图不进仓库。
 
 ## 许可
 

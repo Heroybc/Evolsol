@@ -1,0 +1,4 @@
+Noto Sans SC subset used by Forge or Die (Godot edition).
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+Noto Sans SC is licensed under the SIL Open Font License, Version 1.1.
+Full license text: https://scripts.sil.org/OFL

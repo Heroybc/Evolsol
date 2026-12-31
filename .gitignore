@@ -57,3 +57,12 @@ _tools/pick_threshold.py
 Thumbs.db
 __pycache__/
 *.pyc
+
+# 衍时纪 v2 哥特手绘重绘：原始 2K/3K 生成图、审阅截图与生成中间产物不进仓库（同 art/cards/raw）
+art/gothic/raw/
+art/gothic/review/
+art/gothic/pilot/
+art/gothic/gen_all.py
+art/gothic/*.json
+art/gothic/*.log
+art/gothic/*.txt

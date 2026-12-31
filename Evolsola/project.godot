@@ -1,0 +1,38 @@
+; Engine configuration file — Evolsola (工程名) / 《衍时纪 · 朔望新章》
+config_version=5
+
+[application]
+
+config/name="衍时纪 · 朔望新章"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+boot_splash/show_image=false
+config/icon="res://assets/icon_small.png"
+
+[autoload]
+
+Data="*res://scripts/core/data.gd"
+Game="*res://scripts/core/game.gd"
+Ach="*res://scripts/core/ach.gd"
+Daily="*res://scripts/core/daily.gd"
+Replay="*res://scripts/core/replay.gd"
+Rogue="*res://scripts/core/rogue.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=800
+window/size/window_width_override=1280
+window/size/window_height_override=800
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[gui]
+
+theme/custom_font="res://assets/fonts/NotoSansSC-Subset.woff2"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
