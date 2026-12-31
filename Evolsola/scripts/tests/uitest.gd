@@ -289,6 +289,101 @@ func _play_to_end(timeout: float = 60.0) -> Dictionary:
 	return {"saw_showdown": saw_showdown, "saw_end": saw_end, "title": saw_end_title, "steps": steps}
 
 
+# ---------------- 竖屏满时间轴 / 多对手防出界回归 ----------------
+func _all_of_type(node: Node, want: String, out: Array) -> void:
+	for c in node.get_children():
+		if want == "card" and c is CardView and c.is_visible_in_tree():
+			out.append(c)
+		elif want == "panel" and c is PanelContainer and c.is_visible_in_tree():
+			out.append(c)
+		_all_of_type(c, want, out)
+
+
+func _check_panels_fit(tag: String) -> void:
+	var vr := get_viewport().get_visible_rect()
+	var eps := 1.5
+	for kind in ["panel", "card"]:
+		var arr: Array = []
+		_all_of_type(app._content, kind, arr)
+		for n in arr:
+			var ctrl: Control = n
+			if _in_scroll(ctrl):
+				continue
+			var r := ctrl.get_global_rect()
+			_ok(r.position.x >= -eps and r.end.x <= vr.size.x + eps,
+				"%s: %s 水平出界 x=%.1f..%.1f / %.1f" % [tag, kind, r.position.x, r.end.x, vr.size.x])
+			_ok(r.position.y >= -eps and r.end.y <= vr.size.y + eps,
+				"%s: %s 垂直出界 y=%.1f..%.1f / %.1f" % [tag, kind, r.position.y, r.end.y, vr.size.y])
+
+
+func _opp_scroll_container() -> ScrollContainer:
+	var arr: Array = []
+	_collect_type(app._content, arr)
+	for n in arr:
+		var sc: ScrollContainer = n
+		if sc.drag_horizontal and not sc.drag_vertical and sc.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+			return sc
+	return null
+
+
+func _collect_type(node: Node, out: Array) -> void:
+	for c in node.get_children():
+		if c is ScrollContainer:
+			out.append(c)
+		_collect_type(c, out)
+
+
+func _test_portrait_late_round() -> void:
+	if app._screen != "menu":
+		app._go_menu()
+		await _frames(2)
+	app.debug_set_viewport(Vector2(411, 800), 0.0)
+	OS.set_environment("EVOLSOLA_TOP_INSET", "86")
+	await _frames(2)
+	for count in [4, 5]:
+		app._selected_mode = 2
+		app._player_count = count
+		app._render()
+		await _frames(2)
+		await _click_btn("进 入")
+		await _wait_human_or_modal(8.0)
+		if app._modal_root != null:
+			app._close_modal(false)
+			await _frames(2)
+		# 构造第 4 回合、过去满 2 张牌的最宽时间轴
+		var c1 = Game.S["players"][1]["open"]
+		var c2 = Game.S["players"][mini(2, Game.S["players"].size() - 1)]["open"]
+		Game.S["community"]["past"] = [c1, c2]
+		Game.S["round"] = 4
+		app._render()
+		await _frames(4)
+		var vr := get_viewport().get_visible_rect()
+		_check_layout("竖屏 进阶%d人 第4回合" % count, 86.0)
+		_check_panels_fit("竖屏 进阶%d人 第4回合" % count)
+		# 对手横滑容器本身必须在屏幕内
+		var osc := _opp_scroll_container()
+		_ok(osc != null, "存在对手横滑区")
+		if osc != null:
+			_ok(osc.get_global_rect().end.x <= vr.size.x + 1.5,
+				"对手横滑区右缘 %.1f 应在屏内 %.1f" % [osc.get_global_rect().end.x, vr.size.x])
+			if count == 4:
+				var row: Control = osc.get_child(0)
+				_ok(row.size.x <= osc.size.x + 1.5,
+					"3 个对手应一屏放下、无需横滑 (row %.1f vs view %.1f)" % [row.size.x, osc.size.x])
+		# 展开算分明细再测一次
+		var tog := _find_btn("算分明细", false)
+		if tog != null:
+			await _click_control(tog)
+			await _frames(3)
+			_check_panels_fit("竖屏 进阶%d人 展开明细" % count)
+		app._go_menu()
+		await _frames(2)
+	OS.set_environment("EVOLSOLA_TOP_INSET", "0")
+	OS.set_environment("EVOLSOLA_CSS_SIZE", "1280x800")
+	app.debug_set_viewport(Vector2(1280, 800), 0.0)
+	await _frames(3)
+
+
 # ---------------- 主流程 ----------------
 func _ready() -> void:
 	Data.load_all()
@@ -309,6 +404,7 @@ func _ready() -> void:
 	await _test_rogue_desktop()
 	await _test_responsive()
 	await _test_rogue_responsive()
+	await _test_portrait_late_round()
 
 	if errors.is_empty():
 		print("UI SMOKE TEST PASS: checks=", checks)

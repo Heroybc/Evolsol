@@ -167,9 +167,14 @@ func _ready() -> void:
 			app._show_rogue_cards()
 	elif mode != "menu" and mode != "rules":
 		app._screen = "table"
-		Game.start_game(int(OS.get_environment("EVOLSOLA_SHOT_GAMEMODE")) if OS.get_environment("EVOLSOLA_SHOT_GAMEMODE") != "" else 2, 3, seed_val)
+		var pc_n := int(OS.get_environment("EVOLSOLA_SHOT_PLAYERS")) if OS.get_environment("EVOLSOLA_SHOT_PLAYERS") != "" else 3
+		Game.start_game(int(OS.get_environment("EVOLSOLA_SHOT_GAMEMODE")) if OS.get_environment("EVOLSOLA_SHOT_GAMEMODE") != "" else 2, pc_n, seed_val)
 		if mode == "table":
 			_advance_to_human()
+			if OS.get_environment("EVOLSOLA_SHOT_LATE") == "1":
+				Game.S["community"]["past"] = [Game.S["players"][1]["open"], Game.S["players"][2]["open"]]
+				Game.S["round"] = 4
+				app._render()
 		elif mode == "showdown":
 			_advance_to_human()
 			var guard := 0

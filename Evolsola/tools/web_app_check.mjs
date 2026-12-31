@@ -49,6 +49,7 @@ const chrome = spawn(chromePath, [
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, msgId = 0;
 const pending = new Map();
+const consoleLogs = [];
 async function connect() {
   for (let i = 0; i < 80; i++) {
     try {
@@ -59,6 +60,8 @@ async function connect() {
         await new Promise((ok, err) => { ws.onopen = ok; ws.onerror = err; });
         ws.onmessage = (ev) => {
           const m = JSON.parse(ev.data);
+          if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error')) { consoleLogs.push(m.params.args.map(a=>a.value||a.description||'').join(' ').slice(0,300)); }
+          if (m.method === 'Runtime.exceptionThrown') { consoleLogs.push('EXC ' + JSON.stringify(m.params.exceptionDetails).slice(0,400)); }
           if (m.id && pending.has(m.id)) {
             const p = pending.get(m.id); pending.delete(m.id);
             m.error ? p.reject(new Error(JSON.stringify(m.error))) : p.resolve(m.result);
@@ -96,9 +99,9 @@ const results = [];
 const ok = (cond, msg) => { results.push((cond ? 'PASS ' : 'FAIL ') + msg); console.log((cond ? 'PASS ' : 'FAIL ') + msg); };
 
 async function runCase(name, opts) {
-  const { outerW, outerH, frameW, frameH, viewport, safeArea, tap } = opts;
-  const state = { deviceType: 'phone', viewport, orientation: viewport.width >= viewport.height ? 'landscape' : 'portrait', immersive: true, safeArea };
-  await metrics(outerW, outerH, 2);
+  const { outerW, outerH, frameW, frameH, viewport, safeArea, tap, immersive = true, dpr = 2 } = opts;
+  const state = { deviceType: 'phone', viewport, orientation: viewport.width >= viewport.height ? 'landscape' : 'portrait', immersive, safeArea };
+  await metrics(outerW, outerH, dpr);
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `(function(){try{if(window.top===window.self)return;var s=${JSON.stringify(state)};window.toy={getContainerState:function(){return Promise.resolve(JSON.parse(JSON.stringify(s)));},onContainerChange:function(cb){setTimeout(function(){cb(JSON.parse(JSON.stringify(s)));},40);return function(){};}};}catch(e){}})();`,
   });
@@ -110,14 +113,19 @@ async function runCase(name, opts) {
     booted = await evalJs(`(()=>{try{const f=document.getElementById('g');const c=f.contentDocument.querySelector('canvas');return !!(c&&c.width>100);}catch(e){return false;}})()`);
   }
   await sleep(4000);
-  const info = await evalJs(`(()=>{try{const f=document.getElementById('g');const w=f.contentWindow;const d=f.contentDocument;const c=d.querySelector('canvas');const r=c.getBoundingClientRect();let maxRight=0,worst='';d.querySelectorAll('*').forEach(function(e){var b=e.getBoundingClientRect();if(b.width>0&&b.right>maxRight){maxRight=b.right;worst=e.tagName+'#'+e.id;}});return {inner:w.innerWidth+'x'+w.innerHeight,canvas:c.width+'x'+c.height,rect:Math.round(r.width)+'x'+Math.round(r.height)+'@'+Math.round(r.left)+','+Math.round(r.top),maxRight:Math.round(maxRight),worst:worst,css:(w.__EVOL_CSS?w.__EVOL_CSS().join('x'):'?'),safe:[w.__EVOL_SAFE_TOP,w.__EVOL_SAFE_BOTTOM].join('/')};}catch(e){return {err:String(e)};}})()`);
-  console.log(`[${name}]`, JSON.stringify(info));
+  const info = await evalJs(`(()=>{try{const f=document.getElementById('g');const w=f.contentWindow;const d=f.contentDocument;const c=d.querySelector('canvas');const r=c.getBoundingClientRect();let maxRight=0,worst='';d.querySelectorAll('*').forEach(function(e){var b=e.getBoundingClientRect();if(b.width>0&&b.right>maxRight){maxRight=b.right;worst=e.tagName+'#'+e.id;}});return {inner:w.innerWidth+'x'+w.innerHeight,canvas:c.width+'x'+c.height,rect:Math.round(r.width)+'x'+Math.round(r.height)+'@'+Math.round(r.left)+','+Math.round(r.top),maxRight:Math.round(maxRight),worst:worst,css:(w.__EVOL_CSS?w.__EVOL_CSS().join('x'):'?'),safe:[w.__EVOL_SAFE_TOP,w.__EVOL_SAFE_BOTTOM].join('/'),app:w.__EVOL_APP,ins:Array.isArray(w.__EVOL_INSETS)?w.__EVOL_INSETS.map(Math.round).join('/'):String(w.__EVOL_INSETS)};}catch(e){return {err:String(e)};}})()`);
+  console.log(`[${name}]`, JSON.stringify(info)); if (consoleLogs.length) { console.log('CONSOLE: ' + consoleLogs.slice(-4).join(' | ')); consoleLogs.length = 0; }
   await shot(name + '_menu');
   const visW = Math.min(frameW, viewport.width);
   ok(booted, `${name}: canvas 已启动`);
   ok(String(info.inner) === `${visW}x${Math.min(frameH, viewport.height)}`, `${name}: inner 收敛到可见区 (${info.inner})`);
   ok(parseInt(String(info.rect).split('x')[0], 10) <= visW + 1, `${name}: canvas 渲染宽度不超出可见区 (${info.rect})`);
   ok(Number(info.maxRight) <= visW + 1, `${name}: 没有任何内容画到可见区右侧 (maxRight=${info.maxRight} ${info.worst})`);
+  const topIns = Array.isArray(info.rawIns) ? Number(info.rawIns[0]) : parseFloat(String(info.ins).split('/')[0]);
+  ok(Number.isFinite(topIns) && topIns > 0, `${name}: 顶部安全区 inset 生效 (top=${topIns})`);
+  if (!immersive && viewport.height >= viewport.width) {
+    ok(topIns >= 85, `${name}: 非沉浸竖屏 safeArea.top=0 时顶部避让胶囊 >=85 逻辑像素 (got ${topIns})`);
+  }
   if (tap) {
     const r = info.rect.split('@')[1].split(',');
     const x = Number(r[0]) + tap.x, y = Number(r[1]) + tap.y;
@@ -133,6 +141,8 @@ async function runCase(name, opts) {
 await runCase('app_980_to_390', { outerW: 390, outerH: 844, frameW: 980, frameH: 844, viewport: { width: 390, height: 844 }, safeArea: { top: 44, right: 0, bottom: 30, left: 0 }, tap: { x: 191, y: 758 } });
 // 案例 2：窗口 390×844，但容器可见区只有 390×420（下方被评论区/互动条占掉）
 await runCase('app_h844_to_420', { outerW: 390, outerH: 844, frameW: 390, frameH: 844, viewport: { width: 390, height: 420 }, safeArea: { top: 44, right: 0, bottom: 0, left: 0 }, tap: { x: 185, y: 295 } });
+// 案例 3：用户真机场景——非沉浸竖屏、safeArea.top=0（胶囊仍盖在 WebView 上）、iframe 980 宽于可见区 411
+await runCase('app_nonimmersive_411', { outerW: 411, outerH: 914, frameW: 980, frameH: 914, viewport: { width: 411, height: 800 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, immersive: false, dpr: 2.7 });
 
 const failed = results.filter((r) => r.startsWith('FAIL'));
 console.log('WEB APP CHECK ' + (failed.length === 0 ? 'OK' : 'FAILED') + ': ' + results.length + ' checks');

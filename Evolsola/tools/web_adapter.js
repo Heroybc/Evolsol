@@ -65,6 +65,15 @@
             D.body.style.height = n.h + 'px';
             D.body.style.overflow = 'hidden';
           }
+        } else {
+          de.style.overflow = '';
+          de.style.width = '';
+          de.style.height = '';
+          if (D.body) {
+            D.body.style.width = '';
+            D.body.style.height = '';
+            D.body.style.overflow = '';
+          }
         }
       }
     } catch (e) { /* ignore */ }
@@ -79,6 +88,8 @@
   W.__EVOL_CSS = function () { return [eff.w, eff.h]; };
   W.__EVOL_SAFE_TOP = -1;
   W.__EVOL_SAFE_BOTTOM = -1;
+  W.__EVOL_APP = false;
+  W.__EVOL_IMMERSIVE = false;
 
   function onState(s) {
     if (!s || typeof s !== 'object') return;
@@ -90,6 +101,10 @@
       st.w = Math.round(vw);
       st.h = Math.round(vh);
       st.app = true;
+    }
+    if (st.app) {
+      W.__EVOL_APP = true;
+      W.__EVOL_IMMERSIVE = s.immersive === true;
     }
     if (sa && typeof sa === 'object') {
       st.top = Math.max(0, Number(sa.top) || 0);
@@ -135,7 +150,7 @@
   apply();
 
   function start() {
-    if (W.toy) { poll(); return; }
+    if (W.toy && typeof W.toy.getContainerState === 'function') { poll(); return; }
     try {
       var s = D.createElement('script');
       s.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';

@@ -48,7 +48,7 @@ static func dims(p_small: bool, compact: bool) -> Vector2:
 	return Vector2(68, 102) if p_small else Vector2(92, 138)
 
 
-func setup(c: Variant, p_mode := 1, p_small := false, p_badge := "", p_back := false, compact := false) -> void:
+func setup(c: Variant, p_mode := 1, p_small := false, p_badge := "", p_back := false, compact := false, p_size := Vector2.ZERO) -> void:
 	is_back = p_back
 	is_empty = (c == null) and not p_back
 	mode_id = p_mode
@@ -66,7 +66,7 @@ func setup(c: Variant, p_mode := 1, p_small := false, p_badge := "", p_back := f
 		_frame = _load_tex(FRAME_DIR + "frame_" + _frame_key() + ".png")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	custom_minimum_size = dims(small, compact)
+	custom_minimum_size = p_size if p_size != Vector2.ZERO else dims(small, compact)
 	size = custom_minimum_size
 	queue_redraw()
 

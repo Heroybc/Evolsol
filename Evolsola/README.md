@@ -87,9 +87,9 @@ Evolsola/
 python <skill>/scripts/godot_lint.py Evolsola                 # 0 errors / 0 warnings
 godot --headless --path Evolsola res://scenes/Selftest.tscn   # SELFTEST OK: checks=194
 godot --headless --path Evolsola res://scenes/Parity.tscn     # PARITY OK: cases=18
-godot --headless --path Evolsola res://scenes/UITest.tscn     # UI SMOKE TEST PASS: checks=1114
+godot --headless --path Evolsola res://scenes/UITest.tscn     # UI SMOKE TEST PASS: checks=1343
 node Evolsola/tools/web_check.mjs                             # 真实 Chrome 无头：启动 + 安全区对照（4 checks）
-node Evolsola/tools/web_app_check.mjs                         # 模拟 B 站 App 容器（980 宽 iframe / 底部被占）：8 checks
+node Evolsola/tools/web_app_check.mjs                         # 模拟 B 站 App 容器（980 宽 iframe / 底部被占 / 非沉浸 safeArea.top=0）：16 checks
 ```
 
 - `Selftest`：数据 / 随机源 / 牌型与稀有档 / 十六点 / combo / 计分 / 整局筹码守恒与同种子复现。
@@ -119,6 +119,13 @@ node Evolsola/tools/web_app_check.mjs                         # 模拟 B 站 App
   Godot 轮询到尺寸变化后自动重设 canvas；`safeArea` 写入 `window.__EVOL_SAFE_TOP/BOTTOM`，`app.gd` 换算成
   逻辑像素加到 `_margin` 顶 / 底（`_compute_top_inset` / `_compute_bottom_inset`），`_window_css_size()`
   优先读 `window.__EVOL_CSS()`。App 外（无 `toy` 或调用抛 `unsupported`）保持原生行为不变。
+  注意两点（真机踩坑）：① `JavaScriptBridge.eval` 把 JS 布尔 `true/false` 传成整数 `1/0`，不能写 `== true`；
+  ② App 非沉浸竖屏 SDK 常返回 `safeArea.top=0`，但状态栏与顶部悬浮胶囊（实测胶囊底约 81 CSS px）仍盖在 WebView 上，
+  因此 `in_app` 非沉浸竖屏取 `max(safeArea.top, 86 CSS px)`、横屏取 `max(sa, 36 CSS px)`、沉浸态取 `max(sa, 20)`，
+  并由 0.5s Timer 轮询兜底 SDK 异步到达但不触发窗口 resize 的情况；调试值写在 `window.__EVOL_INSETS`。
+  牌桌竖屏紧凑宽度（`_logical.x=400`，内容宽 380）：3 个对手面板各 118 宽（牌 50×75）一屏放下（≥4 个对手才横滑）；
+  进阶「过去/现在/未来」满 4 张小牌时手牌用 76×114、时间轴小牌用 45×68（`_me_panel` 最小宽 356 < 364 内宽），
+  防止子控件最小宽度把根 `col` 撑宽导致整行右溢出屏幕。
 - 手机横屏高度只有 ~300：牌桌把「HUD + 自己的手牌/时间轴 + 对手 + 算分明细」放进纵向拖动滚动区，
   顶栏与行动栏固定；菜单把主视觉与模式卡放进滚动区，「人数 + 进入」固定在视口底部。
 

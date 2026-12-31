@@ -3,7 +3,7 @@ extends Control
 ## 逻辑分辨率随窗口形态切换（桌面 1280×800、手机横屏 760×360、手机竖屏 400×800），
 ## 顶部安全区按 CSS 像素定义再换算成逻辑像素，保证宿主悬浮框不遮挡任何按钮。
 
-const TOP_SAFE_CSS := 52.0
+const TOP_SAFE_CSS := 84.0
 const SHARE_BASE := "https://www.bilibili.com/toy/yanshiji-shuowang/index.html"
 
 const C_PAPER := Color("#f5efe2")
@@ -67,6 +67,12 @@ func _ready() -> void:
 	_bottom_inset = _compute_bottom_inset()
 	if not get_window().size_changed.is_connected(_on_window_resized):
 		get_window().size_changed.connect(_on_window_resized)
+	if OS.has_feature("web"):
+		var it := Timer.new()
+		it.wait_time = 0.5
+		it.autostart = true
+		it.timeout.connect(_poll_insets)
+		add_child(it)
 	_build_root()
 	_render()
 
@@ -153,17 +159,44 @@ func _compute_top_inset() -> float:
 			var custom: Variant = js.eval("(function(){try{var v=new URLSearchParams(location.search).get('top_inset');return v===null?-1:parseInt(v,10);}catch(e){return -1;}})()", true)
 			if custom != null and float(custom) >= 0.0:
 				return clampf(float(custom), 0.0, 300.0)
-			# B站 App 容器：直接用 SDK 返回的 safeArea.top（CSS px）
+			var css := _window_css_size()
+			var csw := css.x
+			# B站 App 容器（web_adapter.js 已拿到容器状态）：竖屏非沉浸态 safeArea.top 常为 0，
+			# 但原生状态栏 + 悬浮胶囊仍盖在 WebView 上（实测胶囊底约 81 CSS px），必须兜底下限。
+			# 注意：JavaScriptBridge.eval 会把 JS 布尔 true/false 传成整数 1/0，不能直接 == true。
+			var in_app_v: Variant = js.eval("window.__EVOL_APP===true", true)
+			var imm_v: Variant = js.eval("window.__EVOL_IMMERSIVE===true", true)
+			var in_app: bool = in_app_v != null and bool(in_app_v)
+			var immersive: bool = imm_v != null and bool(imm_v)
 			var satop: Variant = js.eval("(typeof window.__EVOL_SAFE_TOP==='number')?window.__EVOL_SAFE_TOP:-1", true)
-			if satop != null and float(satop) >= 0.0:
-				var csw := _window_css_size().x
-				if csw > 1.0 and _logical.x > 1.0:
-					return clampf(float(satop) * _logical.x / csw, 0.0, 300.0)
+			var sa_v := float(satop) if satop != null else -1.0
+			if in_app and csw > 1.0 and _logical.x > 1.0:
+				var top_css := 86.0
+				if immersive:
+					top_css = maxf(sa_v, 20.0)
+				elif css.y >= css.x:
+					top_css = maxf(sa_v, 86.0)
+				else:
+					top_css = maxf(sa_v, 36.0)
+				return clampf(top_css * _logical.x / csw, 0.0, 300.0)
+			if sa_v >= 36.0 and csw > 1.0 and _logical.x > 1.0:
+				return clampf(sa_v * _logical.x / csw, 0.0, 300.0)
 			var host_w: Variant = js.eval("(function(){try{var s=(location.hostname+location.pathname+location.search+String(document.referrer||'')).toLowerCase();var hit=window.self!==window.top||s.indexOf('bilibili')>=0||s.indexOf('/toy/')>=0||s.indexOf('taptap')>=0||s.indexOf('tap.io')>=0;return hit?(window.innerWidth||0):0;}catch(e){return 0;}})()", true)
 			var css_w: float = float(host_w) if host_w != null else 0.0
 			if css_w > 1.0 and _logical.x > 1.0:
 				return TOP_SAFE_CSS * _logical.x / css_w
 	return 0.0
+
+
+func _poll_insets() -> void:
+	if not is_inside_tree():
+		return
+	var nt := _compute_top_inset()
+	var nb := _compute_bottom_inset()
+	if absf(nt - _top_inset) > 0.5 or absf(nb - _bottom_inset) > 0.5:
+		_top_inset = nt
+		_bottom_inset = nb
+		_apply_margins()
 
 
 func _compute_bottom_inset() -> float:
@@ -349,6 +382,13 @@ func _card(c: Variant, small: bool, badge: String = "", back: bool = false) -> C
 	return cv
 
 
+func _card_sz(c: Variant, small: bool, badge: String, back: bool, sz: Vector2) -> CardView:
+	var cv := CardView.new()
+	var mode := int(Game.S["modeId"]) if Game.has_game() else 1
+	cv.setup(c, mode, small, badge, back, _compact, sz)
+	return cv
+
+
 func _build_root() -> void:
 	if _root_layer != null and is_instance_valid(_root_layer):
 		_root_layer.queue_free()
@@ -378,6 +418,10 @@ func _apply_margins() -> void:
 	_margin.add_theme_constant_override("margin_right", side)
 	_margin.add_theme_constant_override("margin_top", int(round(_top_inset_l() + (6.0 if _compact else 14.0))))
 	_margin.add_theme_constant_override("margin_bottom", int(round(_bottom_inset + (6.0 if _compact else 14.0))))
+	if OS.has_feature("web"):
+		var js: Variant = Engine.get_singleton("JavaScriptBridge")
+		if js != null:
+			js.eval("window.__EVOL_INSETS=" + str([_top_inset, _bottom_inset, _margin.get_theme_constant("margin_top"), _margin.get_theme_constant("margin_bottom")]) + ";", true)
 
 
 # ============================================================
@@ -743,29 +787,35 @@ func _build_table() -> void:
 
 func _opp_panel(pl: Dictionary, S: Dictionary) -> Control:
 	var is_turn: bool = int(S["turn"]) == int(pl["idx"]) and not pl["folded"] and not pl["out"]
-	var p := _panel(C_PAPER2, C_GOLD if is_turn else C_LINE, 12, 6, 2.0 if is_turn else 1.2)
-	p.custom_minimum_size.x = _fs(104 if _compact else 150)
+	var cp: bool = _compact and _is_portrait() and _logical.x < 500.0
+	var p := _panel(C_PAPER2, C_GOLD if is_turn else C_LINE, 12, 5.0 if cp else 6.0, 2.0 if is_turn else 1.2)
+	p.custom_minimum_size.x = 118.0 if cp else _fs(104 if _compact else 150)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(2))
 	p.add_child(v)
 	var h := HBoxContainer.new()
-	var nm := _lab(str(pl["name"]) + (" 庄" if int(S["modeId"]) == 2 and int(pl["idx"]) == int(S["dealer"]) else ""), _fs(12), C_INK)
+	var nm := _lab(str(pl["name"]) + (" 庄" if int(S["modeId"]) == 2 and int(pl["idx"]) == int(S["dealer"]) else ""), _fs(12 if not cp else 11), C_INK)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.clip_text = true
 	h.add_child(nm)
-	h.add_child(_lab(str(int(pl["chips"])) + " 金币", _fs(11), C_GOLD2))
+	h.add_child(_lab(str(int(pl["chips"])) + " 金币", _fs(11 if not cp else 10), C_GOLD2))
 	v.add_child(h)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 5)
+	row.add_theme_constant_override("separation", 4 if cp else 5)
 	if pl["out"]:
 		row.add_child(_lab("已出局", _fs(11), C_DIM))
 	elif pl["folded"]:
 		row.add_child(_lab("已弃牌", _fs(11), C_DIM))
+	elif cp:
+		row.add_child(_card_sz(pl["open"], true, "", false, Vector2(50, 75)))
+		row.add_child(_card_sz(null, true, "", true, Vector2(50, 75)))
 	else:
 		row.add_child(_card(pl["open"], true))
 		row.add_child(_card(null, true, "", true))
 	v.add_child(row)
 	var act := _lab(str(pl["lastAction"]) if str(pl["lastAction"]) != "" else "—", _fs(10), C_DIM)
+	act.clip_text = true
 	act.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(act)
 	if not pl["out"] and not pl["folded"]:
@@ -787,13 +837,17 @@ func _me_panel(me: Dictionary, S: Dictionary) -> Control:
 	var hand_head := _lab("你的手牌" + (" 庄" if int(S["modeId"]) == 2 and int(S["dealer"]) == 0 else ""), _fs(11), C_INK2)
 	hand_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hand_col.add_child(hand_head)
+	# 紧凑竖屏进阶（过去满 2 张时公共区 4 张小牌）最宽处最容易超屏，按可用内宽收敛牌宽
+	var tight_tl: bool = int(S["modeId"]) == 2 and _compact and _is_portrait() and _logical.x < 500.0
+	if tight_tl:
+		row.add_theme_constant_override("separation", 8)
 	var hand_row := HBoxContainer.new()
 	hand_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hand_row.add_theme_constant_override("separation", 6)
+	hand_row.add_theme_constant_override("separation", 5 if tight_tl else 6)
 	if me["open"] != null:
-		hand_row.add_child(_card(me["open"], false, "明"))
+		hand_row.add_child(_card_sz(me["open"], false, "明", false, Vector2(76, 114)) if tight_tl else _card(me["open"], false, "明"))
 	if me["hole"] != null:
-		hand_row.add_child(_card(me["hole"], false, "暗"))
+		hand_row.add_child(_card_sz(me["hole"], false, "暗", false, Vector2(76, 114)) if tight_tl else _card(me["hole"], false, "暗"))
 	hand_col.add_child(hand_row)
 	row.add_child(hand_col)
 
@@ -805,19 +859,20 @@ func _me_panel(me: Dictionary, S: Dictionary) -> Control:
 	tl_col.add_child(tl_head)
 	var tl_row := HBoxContainer.new()
 	tl_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	tl_row.add_theme_constant_override("separation", _fs(6))
+	tl_row.add_theme_constant_override("separation", 4 if tight_tl else _fs(6))
+	var tl_sz := Vector2(45, 68) if tight_tl else Vector2.ZERO
 	if int(S["modeId"]) == 2:
-		tl_row.add_child(_tl_col("过去", comm["past"]))
-		tl_row.add_child(_tl_col("现在", [comm["present"]] if comm["present"] != null else []))
-		tl_row.add_child(_tl_col("未来", [comm["future"]] if comm["future"] != null else []))
+		tl_row.add_child(_tl_col("过去", comm["past"], tl_sz))
+		tl_row.add_child(_tl_col("现在", [comm["present"]] if comm["present"] != null else [], tl_sz))
+		tl_row.add_child(_tl_col("未来", [comm["future"]] if comm["future"] != null else [], tl_sz))
 	else:
-		tl_row.add_child(_tl_col("", [comm["present"]] if comm["present"] != null else []))
+		tl_row.add_child(_tl_col("", [comm["present"]] if comm["present"] != null else [], tl_sz))
 	tl_col.add_child(tl_row)
 	row.add_child(tl_col)
 	return p
 
 
-func _tl_col(label: String, cards: Array) -> Control:
+func _tl_col(label: String, cards: Array, csize: Vector2 = Vector2.ZERO) -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	if label != "":
@@ -826,12 +881,12 @@ func _tl_col(label: String, cards: Array) -> Control:
 		v.add_child(l)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 3 if csize != Vector2.ZERO else 4)
 	if cards.is_empty():
-		row.add_child(_card(null, true))
+		row.add_child(_card_sz(null, true, "", false, csize) if csize != Vector2.ZERO else _card(null, true))
 	else:
 		for c in cards:
-			row.add_child(_card(c, true))
+			row.add_child(_card_sz(c, true, "", false, csize) if csize != Vector2.ZERO else _card(c, true))
 	v.add_child(row)
 	return v
 
