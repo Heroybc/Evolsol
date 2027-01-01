@@ -48,6 +48,10 @@ var _screen := "menu"
 var _selected_mode := 1
 var _player_count := 3
 var _ro_open := false
+var _menu_more := false
+var _table_more := false
+var _rogue_more := false
+var _modal_more_open := false
 var _table_gen := 0
 var _comic_idx := 0
 var _music_players: Array = []
@@ -263,8 +267,8 @@ func _music_apply() -> void:
 func _music_label() -> String:
 	var st := int(Data.CFG.get("music", 0))
 	if st <= 0:
-		return "♪" if _compact else "♪ 关"
-	return "♪ " + MUSIC_NAMES[st] if not _compact else "♪"
+		return "音乐：关"
+	return "音乐：" + MUSIC_NAMES[st]
 
 
 func _on_music_cycle() -> void:
@@ -303,6 +307,7 @@ func _btn(text: String, cb: Callable, kind: String = "normal", fs: int = 14, min
 	var b := Button.new()
 	b.text = _em(text)
 	b.focus_mode = Control.FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.custom_minimum_size = Vector2(0, min_h)
 	b.add_theme_font_size_override("font_size", fs)
@@ -341,9 +346,11 @@ func _btn(text: String, cb: Callable, kind: String = "normal", fs: int = 14, min
 	return b
 
 
+## 界面正文统一居中排版（换行时按容器宽度居中）
 func _lab(text: String, fs: int, color: Color = C_INK, wrap: bool = false) -> Label:
 	var l := Label.new()
 	l.text = _em(text)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", fs)
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -351,6 +358,10 @@ func _lab(text: String, fs: int, color: Color = C_INK, wrap: bool = false) -> La
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
+
+
+func _lab_c(text: String, fs: int, color: Color = C_INK, wrap: bool = false) -> Label:
+	return _lab(text, fs, color, wrap)
 
 
 func _panel(bg: Color = C_PAPER2, border: Color = C_LINE, radius: int = 12, pad: float = 8.0, bw: float = 1.2) -> PanelContainer:
@@ -363,6 +374,7 @@ func _chip(text: String, bg: Color = C_PAPER2, border: Color = C_LINE, color: Co
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", _sb(bg, border, 1.2, 10, 8, 3))
 	var l := _lab(text, _fs(12), color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	p.add_child(l)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -466,20 +478,20 @@ func _build_menu() -> void:
 	col.add_theme_constant_override("separation", _fs(6 if land else (8 if _compact else 12)))
 	_content.add_child(col)
 
-	# 顶部工具条（紧凑屏按钮会换行，所以用 HFlowContainer）
+	# 顶部工具条：只常驻「规则」，其余低频入口折进「更多」
 	var top := HFlowContainer.new()
+	top.alignment = FlowContainer.ALIGNMENT_CENTER
 	top.add_theme_constant_override("h_separation", _fs(6))
 	top.add_theme_constant_override("v_separation", _fs(4))
-	var brand := _lab("衍时纪" if _compact else "衍时纪 · 朔望新章", _fs(14), C_INK2)
-	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	top.add_child(brand)
 	var tb := _fs(13)
 	var th := _fs(30)
 	top.add_child(_btn("规则", _on_menu_rules, "normal", tb, th))
-	top.add_child(_btn("故事", _on_menu_story, "normal", tb, th))
-	top.add_child(_btn("成就", _on_menu_ach, "normal", tb, th))
-	top.add_child(_btn("战报", _on_menu_reports, "normal", tb, th))
-	top.add_child(_btn(_music_label(), _on_music_cycle, "normal", tb, th))
+	top.add_child(_btn("收起" if _menu_more else "更多 ⋯", _toggle_menu_more, "ghost", tb, th))
+	if _menu_more:
+		top.add_child(_btn("故事", _on_menu_story, "normal", tb, th))
+		top.add_child(_btn("成就", _on_menu_ach, "normal", tb, th))
+		top.add_child(_btn("战报", _on_menu_reports, "normal", tb, th))
+		top.add_child(_btn(_music_label(), _on_music_cycle, "normal", tb, th))
 	col.add_child(top)
 
 	# 紧凑横屏（手机横握）可用高度只有 ~300：主视觉 + 模式卡放进可上下拖动的滚动区，
@@ -558,21 +570,30 @@ func _mode_card(id: int) -> Control:
 	v.add_theme_constant_override("separation", 2)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(v)
-	var top_row := HBoxContainer.new()
-	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var nm := _lab(str(M["name"]), _fs(16 if not _compact else 14), C_INK)
-	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_row.add_child(nm)
-	if sel:
-		top_row.add_child(_lab("✓ 已选", _fs(11), C_GOLD))
-	v.add_child(top_row)
-	v.add_child(_lab(str(M["sub"]), _fs(11), C_GOLD))
-	v.add_child(_lab(str(M["desc"]), _fs(11), C_INK2, true))
-	v.add_child(_lab(str(M["meta"]), _fs(10), C_DIM, true))
+	var nm := _lab_c(str(M["name"]), _fs(16 if not _compact else 14), C_INK)
+	v.add_child(nm)
+	v.add_child(_lab_c(str(M["sub"]), _fs(11), C_GOLD))
+	v.add_child(_lab_c(str(M["desc"]), _fs(11), C_INK2, true))
+	v.add_child(_lab_c(str(M["meta"]), _fs(10), C_DIM, true))
 	p.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			_on_pick_mode(id))
 	return p
+
+
+func _toggle_menu_more() -> void:
+	_menu_more = not _menu_more
+	_render()
+
+
+func _toggle_table_more() -> void:
+	_table_more = not _table_more
+	_render()
+
+
+func _toggle_rogue_more() -> void:
+	_rogue_more = not _rogue_more
+	_render()
 
 
 func _on_pick_mode(id: int) -> void:
@@ -660,23 +681,27 @@ func _build_table() -> void:
 	col.add_theme_constant_override("separation", sep)
 	_content.add_child(col)
 
-	# --- 顶栏 ---
+	# --- 顶栏（居中；记录 / 规则 / 音乐折进「更多」） ---
 	var top := HFlowContainer.new()
+	top.alignment = FlowContainer.ALIGNMENT_CENTER
 	top.add_theme_constant_override("h_separation", _fs(6))
 	top.add_theme_constant_override("v_separation", _fs(4))
-	var mname := _lab(str(S["mode"]["name"]), _fs(13 if _compact else 15), C_INK)
+	var mname := _lab_c(str(S["mode"]["name"]), _fs(13 if _compact else 15), C_INK)
 	mname.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(mname)
-	var rchip := _lab(Game.rule_chip_text(), _fs(11), C_GOLD2)
-	rchip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	top.add_child(rchip)
+	if not _compact:
+		var rchip := _lab_c(Game.rule_chip_text(), _fs(11), C_GOLD2)
+		rchip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		top.add_child(rchip)
 	var b_h := _fs(26 if _compact else 30)
 	var b_fs := _fs(11 if _compact else 13)
-	top.add_child(_btn("记录", _show_history, "normal", b_fs, b_h))
 	top.add_child(_btn("牌库", _show_deck, "normal", b_fs, b_h))
-	top.add_child(_btn("规则", _on_table_rules, "normal", b_fs, b_h))
-	top.add_child(_btn(_music_label(), _on_music_cycle, "normal", b_fs, b_h))
+	top.add_child(_btn("收起" if _table_more else "更多 ⋯", _toggle_table_more, "ghost", b_fs, b_h))
 	top.add_child(_btn("退出", _leave_table, "ghost", b_fs, b_h))
+	if _table_more:
+		top.add_child(_btn("记录", _show_history, "normal", b_fs, b_h))
+		top.add_child(_btn("规则", _on_table_rules, "normal", b_fs, b_h))
+		top.add_child(_btn(_music_label(), _on_music_cycle, "normal", b_fs, b_h))
 	col.add_child(top)
 
 	# 紧凑横屏（手机横握）高度只有 ~300：顶栏与行动栏固定，中间信息区放进可上下拖动的滚动区
@@ -698,6 +723,7 @@ func _build_table() -> void:
 
 	# --- HUD ---
 	var hud := HFlowContainer.new()
+	hud.alignment = FlowContainer.ALIGNMENT_CENTER
 	hud.add_theme_constant_override("h_separation", _fs(5))
 	hud.add_theme_constant_override("v_separation", _fs(4))
 	hud.add_child(_chip("第 %d/%d 回合" % [int(S["round"]), int(S["mode"]["rounds"])]))
@@ -746,12 +772,11 @@ func _build_table() -> void:
 		ro_panel.add_child(ro_v)
 		var tog := _btn("算分明细" + (("　" + str(ro["peek"])) if str(ro["peek"]) != "" else "") + ("　收起" if _ro_open else "　展开"),
 			_on_toggle_readout, "ghost", _fs(12), _fs(24))
-		tog.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tog.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ro_v.add_child(tog)
 		if _ro_open:
 			for line in ro["lines"]:
-				ro_v.add_child(_lab(str(line), _fs(12), C_INK2, true))
+				ro_v.add_child(_lab_c(str(line), _fs(12), C_INK2, true))
 		mid_box.add_child(ro_panel)
 
 	# --- 行动 ---
@@ -780,7 +805,7 @@ func _build_table() -> void:
 				c = C_GOLD2
 			elif str(entry["cls"]) == "warn":
 				c = C_BAD
-			lv.add_child(_lab(str(entry["t"]), _fs(11), c, true))
+			lv.add_child(_lab_c(str(entry["t"]), _fs(11), c, true))
 		col.add_child(log_panel)
 		sc.set_deferred("scroll_vertical", 99999)
 
@@ -793,12 +818,13 @@ func _opp_panel(pl: Dictionary, S: Dictionary) -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(2))
 	p.add_child(v)
-	var h := HBoxContainer.new()
-	var nm := _lab(str(pl["name"]) + (" 庄" if int(S["modeId"]) == 2 and int(pl["idx"]) == int(S["dealer"]) else ""), _fs(12 if not cp else 11), C_INK)
-	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nm.clip_text = true
+	var h := HFlowContainer.new()
+	h.alignment = FlowContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("h_separation", 4)
+	h.add_theme_constant_override("v_separation", 0)
+	var nm := _lab_c(str(pl["name"]) + (" 庄" if int(S["modeId"]) == 2 and int(pl["idx"]) == int(S["dealer"]) else ""), _fs(12 if not cp else 11), C_INK)
 	h.add_child(nm)
-	h.add_child(_lab(str(int(pl["chips"])) + " 金币", _fs(11 if not cp else 10), C_GOLD2))
+	h.add_child(_lab_c(str(int(pl["chips"])) + " 金币", _fs(11 if not cp else 10), C_GOLD2))
 	v.add_child(h)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -814,9 +840,8 @@ func _opp_panel(pl: Dictionary, S: Dictionary) -> Control:
 		row.add_child(_card(pl["open"], true))
 		row.add_child(_card(null, true, "", true))
 	v.add_child(row)
-	var act := _lab(str(pl["lastAction"]) if str(pl["lastAction"]) != "" else "—", _fs(10), C_DIM)
+	var act := _lab_c(str(pl["lastAction"]) if str(pl["lastAction"]) != "" else "—", _fs(10), C_DIM)
 	act.clip_text = true
-	act.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(act)
 	if not pl["out"] and not pl["folded"]:
 		var acc := _btn("喝破", _on_accuse.bind(int(pl["idx"])), "normal", _fs(10), _fs(22))
@@ -1072,12 +1097,13 @@ func _make_body_text(lines: Array) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(6))
 	for t in lines:
-		v.add_child(_lab(str(t), _fs(13), C_INK2, true))
+		v.add_child(_lab_c(str(t), _fs(13), C_INK2, true))
 	return v
 
 
 func _modal(title: String, body: Control, btns: Array, pref_h: float = 0.0) -> void:
 	_close_modal(false)
+	_modal_more_open = false
 	_modal_root = Control.new()
 	_modal_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_modal_root.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1117,12 +1143,42 @@ func _modal(title: String, body: Control, btns: Array, pref_h: float = 0.0) -> v
 	foot.alignment = FlowContainer.ALIGNMENT_CENTER
 	foot.add_theme_constant_override("h_separation", _fs(8))
 	foot.add_theme_constant_override("v_separation", _fs(6))
-	for b in btns:
-		var btn := _btn(str(b["t"]), b["fn"], str(b.get("cls", "normal")), _fs(14), _fs(36))
-		if b.has("disabled"):
-			btn.disabled = bool(b["disabled"])
-		foot.add_child(btn)
 	v.add_child(foot)
+	_fill_modal_foot(foot, btns)
+
+
+## 弹窗底栏：常驻按钮直接显示；标了 hidden 的低频按钮折进「更多 ⋯」
+func _fill_modal_foot(foot: HFlowContainer, btns: Array) -> void:
+	for c in foot.get_children():
+		foot.remove_child(c)
+		c.queue_free()
+	var extras: Array = []
+	for b in btns:
+		if bool(b.get("hidden", false)):
+			extras.append(b)
+		else:
+			foot.add_child(_modal_btn(b))
+	if extras.is_empty():
+		return
+	if _modal_more_open:
+		for b in extras:
+			foot.add_child(_modal_btn(b))
+		var cb_less := func() -> void:
+			_modal_more_open = false
+			_fill_modal_foot(foot, btns)
+		foot.add_child(_btn("收起", cb_less, "ghost", _fs(14), _fs(36)))
+	else:
+		var cb_more := func() -> void:
+			_modal_more_open = true
+			_fill_modal_foot(foot, btns)
+		foot.add_child(_btn("更多 ⋯", cb_more, "ghost", _fs(14), _fs(36)))
+
+
+func _modal_btn(b: Dictionary) -> Button:
+	var btn := _btn(str(b["t"]), b["fn"], str(b.get("cls", "normal")), _fs(14), _fs(36))
+	if b.has("disabled"):
+		btn.disabled = bool(b["disabled"])
+	return btn
 
 
 ## 内容最小高度要等一帧布局后才准确（HFlowContainer 按可用宽度换行），先给临时高度再收敛
@@ -1170,10 +1226,10 @@ func _show_showdown() -> void:
 	var dd: Dictionary = d
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", _fs(6))
-	var sub := _lab(("🌙 朔段" if dd["phase"] == "朔" else "🌕 望段") + " · " + Game.rule_name(str(dd["rule"])) + ("（本回合扣置，现已揭晓）" if bool(dd["hidden"]) else "") + " 结算", _fs(13), C_GOLD2)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var sub := _lab_c(("🌙 朔段" if dd["phase"] == "朔" else "🌕 望段") + " · " + Game.rule_name(str(dd["rule"])) + ("（本回合扣置，现已揭晓）" if bool(dd["hidden"]) else "") + " 结算", _fs(13), C_GOLD2)
 	body.add_child(sub)
 	var grid := HFlowContainer.new()
+	grid.alignment = FlowContainer.ALIGNMENT_CENTER
 	grid.add_theme_constant_override("h_separation", _fs(8))
 	grid.add_theme_constant_override("v_separation", _fs(8))
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1183,8 +1239,8 @@ func _show_showdown() -> void:
 	var is_last: bool = int(S["modeId"]) == 1 and str(S["outcome"]) != ""
 	_modal("摊牌", body, [
 		{"t": "看最终结果" if is_last else "下一回合", "fn": _on_continue, "cls": "primary"},
-		{"t": "回看牌局记录", "fn": _show_history, "cls": "ghost"},
-		{"t": "查看牌库", "fn": _show_deck, "cls": "ghost"}
+		{"t": "回看牌局记录", "fn": _show_history, "cls": "ghost", "hidden": true},
+		{"t": "查看牌库", "fn": _show_deck, "cls": "ghost", "hidden": true}
 	])
 
 
@@ -1195,11 +1251,12 @@ func _sd_card(row: Dictionary, S: Dictionary) -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	p.add_child(v)
-	var nm := _lab(str(row["pl"]["name"]) + (" 胜" if win else ""), _fs(14), C_GOLD2 if win else C_INK)
+	var nm := _lab_c(str(row["pl"]["name"]) + (" 胜" if win else ""), _fs(14), C_GOLD2 if win else C_INK)
 	v.add_child(nm)
 	if win and str(row.get("note", "")) != "":
-		v.add_child(_lab("⚖ " + str(row["note"]), _fs(10), C_DIM, true))
+		v.add_child(_lab_c("⚖ " + str(row["note"]), _fs(10), C_DIM, true))
 	var cards_row := HFlowContainer.new()
+	cards_row.alignment = FlowContainer.ALIGNMENT_CENTER
 	cards_row.add_theme_constant_override("h_separation", 4)
 	for c in row["r"]["cards"]:
 		var season_col := Color("#3f8050")
@@ -1213,24 +1270,24 @@ func _sd_card(row: Dictionary, S: Dictionary) -> Control:
 	var r: Dictionary = row["r"]
 	if r["kind"] == "shape":
 		if int(S["modeId"]) == 1:
-			v.add_child(_lab("牌型　" + str(r["poker"]["name"]), _fs(13), C_INK, true))
-			v.add_child(_lab("成立：" + ("　".join(r["hands"]) if r["hands"].size() > 0 else "散牌"), _fs(11), C_DIM, true))
+			v.add_child(_lab_c("牌型　" + str(r["poker"]["name"]), _fs(13), C_INK, true))
+			v.add_child(_lab_c("成立：" + ("　".join(r["hands"]) if r["hands"].size() > 0 else "散牌"), _fs(11), C_DIM, true))
 		else:
 			var sc: Dictionary = r["score"]
-			v.add_child(_lab("成立：" + ("　".join(r["hands"]) if r["hands"].size() > 0 else "散牌"), _fs(11), C_DIM, true))
-			v.add_child(_lab("底分 %d × 倍率 %s%s = %d" % [int(sc["chips"]), str(sc["mult"]), (" × " + str(sc["times"])) if float(sc["times"]) != 1.0 else "", int(sc["score"])], _fs(13), C_INK, true))
+			v.add_child(_lab_c("成立：" + ("　".join(r["hands"]) if r["hands"].size() > 0 else "散牌"), _fs(11), C_DIM, true))
+			v.add_child(_lab_c("底分 %d × 倍率 %s%s = %d" % [int(sc["chips"]), str(sc["mult"]), (" × " + str(sc["times"])) if float(sc["times"]) != 1.0 else "", int(sc["score"])], _fs(13), C_INK, true))
 			if r["combos"].size() > 0:
 				var cn: Array = []
 				for c in r["combos"]:
 					cn.append(c["name"])
-				v.add_child(_lab("　".join(cn), _fs(10), C_DIM, true))
+				v.add_child(_lab_c("　".join(cn), _fs(10), C_DIM, true))
 	else:
 		var s16: Dictionary = r["sixteen"]
 		var parts: Array = []
 		for c in r["cards"]:
 			parts.append(str(c["sub"]) + "(" + str(int(c["sum"]) if int(S["modeId"]) == 1 else int(c["dayPoint"])) + ")")
 		var txt := " + ".join(parts) + (" + 公共" if s16["withPublic"] else "") + " = " + str(s16["total"]) + " 点" + ("　爆" if s16["bust"] else "")
-		v.add_child(_lab(txt, _fs(12), C_BAD if s16["bust"] else C_GOOD, true))
+		v.add_child(_lab_c(txt, _fs(12), C_BAD if s16["bust"] else C_GOOD, true))
 	return p
 
 
@@ -1249,18 +1306,18 @@ func _show_end() -> void:
 		head_txt = "🌕 你赢下了地猴。" if won else "🌙 你没能赢下地猴。"
 	else:
 		head_txt = "你赢下了这一局。" if won else "这一局没能赢。"
-	body.add_child(_lab(head_txt, _fs(16), C_GOOD if won else C_BAD))
+	body.add_child(_lab_c(head_txt, _fs(16), C_GOOD if won else C_BAD))
 	var score_txt := "本局成绩 %d 金币" % int(me["chips"])
 	if int(S["bestRoundScore"]) > 0:
-		score_txt += "　·　最高单回合得分 %d" % int(S["bestRoundScore"])
-	body.add_child(_lab(score_txt, _fs(13), C_INK, true))
+		score_txt += "　·　最高单回合 %d" % int(S["bestRoundScore"])
+	body.add_child(_lab_c(score_txt, _fs(13), C_INK, true))
 	var rank: Array = S["rank"]
 	var rl: Array = []
 	for i in range(rank.size()):
 		var p: Dictionary = rank[i]
 		var tag := "（地猴）" if int(S["modeId"]) == 1 and int(p["idx"]) == int(S["monkeyIdx"]) else ""
 		rl.append("%d. %s%s　%d 金币" % [i + 1, str(p["name"]), tag, int(p["chips"])])
-	body.add_child(_lab("\n".join(rl), _fs(13), C_INK2, true))
+	body.add_child(_lab_c("\n".join(rl), _fs(13), C_INK2, true))
 	var newly: Array = S.get("newAch", [])
 	var new_names: Array = []
 	for k in newly:
@@ -1268,11 +1325,11 @@ func _show_end() -> void:
 		if not adef.is_empty():
 			new_names.append(str(adef["name"]))
 	if new_names.size() > 0:
-		body.add_child(_lab("本局解锁 %d 个成就：%s" % [new_names.size(), "、".join(new_names)], _fs(12), C_GOLD2, true))
+		body.add_child(_lab_c("本局解锁 %d 个成就：%s" % [new_names.size(), "、".join(new_names)], _fs(12), C_GOLD2, true))
 	_modal("本局胜利" if won else "本局落败", body, [
 		{"t": "再来一局", "fn": _on_again, "cls": "primary"},
-		{"t": "复制挑战链接", "fn": _copy_seed_link, "cls": "normal"},
-		{"t": "返回菜单", "fn": _go_menu, "cls": "ghost"}
+		{"t": "返回菜单", "fn": _go_menu, "cls": "ghost"},
+		{"t": "复制挑战链接", "fn": _copy_seed_link, "cls": "normal", "hidden": true}
 	])
 
 
@@ -1331,7 +1388,6 @@ func _show_raise() -> void:
 	if can2:
 		btns.append({"t": "加注 +2", "fn": _do_raise.bind(2), "cls": "normal"})
 	_modal("加注", _make_body_text(["当前注 %d，你还差 %d 金币。" % [int(S["currentBet"]), need]]), btns)
-
 
 func _do_raise(n: int) -> void:
 	_close_modal(false)
@@ -1403,35 +1459,35 @@ func _show_rules(mode_id: int) -> void:
 	var M: Dictionary = Game.MODES.get(mode_id, Game.MODES[2])
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(6))
-	v.add_child(_lab(str(M["name"]), _fs(16), C_GOLD2))
-	v.add_child(_lab(str(M["desc"]) + "（" + str(M["meta"]) + "）", _fs(13), C_INK2, true))
+	v.add_child(_lab_c(str(M["name"]), _fs(16), C_GOLD2))
+	v.add_child(_lab_c(str(M["desc"]) + "（" + str(M["meta"]) + "）", _fs(13), C_INK2, true))
 	var common := [
-		"【回合】每回合每人发 1 张明牌 + 1 张暗牌，桌心 1 张公共牌（进阶模式另有「过去 / 现在 / 未来」三时纵轴，过去两张牌能帮你凑 combo，下一回合的公共牌提前亮给你看）。每人先交 1 枚金币门票进奖池。",
-		"【朔段 · 比牌型】前半局比「形」：把所有牌面数字摊成数字池，同时成立多少种牌型就全部累加。经典模式取最高牌型；进阶模式按「底分 × 倍率 × 连乘」算分。",
-		"【望段 · 比十六点】后半局比「和」：明牌和暗牌必算，公共牌可选；越接近爆线越大，超过爆线直接出局。经典爆线 16，进阶爆线 20。",
-		"【下注】弃牌 / 跟注 / 加注 / 梭哈；「手段」里还有限次使用的出千、赌命（庄家还能改判朔望）。对手出千时，可以点他的「喝破」抓现行。",
+		"【回合】每回合每人发 1 张明牌 + 1 张暗牌，桌心 1 张公共牌（进阶另有「过去 / 现在 / 未来」三时纵轴），每人先交 1 枚金币门票进奖池。",
+		"【朔段 · 比牌型】前半局比「形」：牌面数字摊成数字池，同时成立几种牌型就全部累加。经典取最高牌型；进阶按「底分 × 倍率 × 连乘」算分。",
+		"【望段 · 比十六点】后半局比「和」：明牌、暗牌必算，公共牌可选；越接近爆线越大，超过爆线出局。经典爆线 16，进阶爆线 20。",
+		"【下注】弃牌 / 跟注 / 加注 / 梭哈；「手段」里有限次使用的出千、赌命（庄家还能改判朔望）。对手出千时可点他的「喝破」抓现行。",
 		"【决胜】牌型 / 分数相同，依次比数值、牌序、明牌点数、座位，必定分出唯一赢家。"
 	]
 	for t in common:
-		v.add_child(_lab(t, _fs(12), C_INK2, true))
+		v.add_child(_lab_c(t, _fs(12), C_INK2, true))
 	if mode_id == 1:
-		v.add_child(_lab("【胜负】经典模式以地猴为目标：地猴出局你获胜，你先出局你落败。", _fs(12), C_INK2, true))
-		v.add_child(_lab("牌型（强到弱）：" + "、".join(Data.POKER_ORDER), _fs(12), C_INK2, true))
+		v.add_child(_lab_c("【胜负】地猴出局你获胜，你先出局你落败。", _fs(12), C_INK2, true))
+		v.add_child(_lab_c("牌型（强到弱）：" + "、".join(Data.POKER_ORDER), _fs(12), C_INK2, true))
 	else:
-		v.add_child(_lab("【胜负】6 回合后金币最多者胜；庄家整局固定，可改判朔望一次。", _fs(12), C_INK2, true))
+		v.add_child(_lab_c("【胜负】6 回合后金币最多者胜；庄家整局固定，可改判朔望一次。", _fs(12), C_INK2, true))
 		var rows: Array = []
 		for h in Data.SCORE_TABLE.keys():
 			var t: Dictionary = Data.SCORE_TABLE[h]
 			rows.append("%s：底分 +%d　倍率 +%s" % [str(h), int(t["time"]), str(t["mult"])])
-		v.add_child(_lab("【牌型分值】" + "　".join(rows), _fs(12), C_INK2, true))
+		v.add_child(_lab_c("【牌型分值】" + "　".join(rows), _fs(12), C_INK2, true))
 		var cl: Array = []
 		for c in Data.COMBO_LIST:
 			cl.append("%s（%s）→ %s" % [str(c["name"]), str(c["cond"]), str(c["eff"])])
-		v.add_child(_lab("【Combo】\n" + "\n".join(cl), _fs(12), C_INK2, true))
+		v.add_child(_lab_c("【Combo】\n" + "\n".join(cl), _fs(12), C_INK2, true))
 		var ft: Array = []
 		for k in Data.FESTIVAL_TEXT.keys():
 			ft.append("%s：%s" % [str(k), str(Data.FESTIVAL_TEXT[k])])
-		v.add_child(_lab("【节日牌】\n" + "\n".join(ft), _fs(12), C_INK2, true))
+		v.add_child(_lab_c("【节日牌】\n" + "\n".join(ft), _fs(12), C_INK2, true))
 	_modal("玩法规则", v, [{"t": "知道了", "fn": _close_modal.bind(true), "cls": "primary"}])
 
 
@@ -1468,6 +1524,7 @@ func _show_deck() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(6))
 	var grid := HFlowContainer.new()
+	grid.alignment = FlowContainer.ALIGNMENT_CENTER
 	grid.add_theme_constant_override("h_separation", _fs(5))
 	grid.add_theme_constant_override("v_separation", _fs(5))
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1502,7 +1559,7 @@ func _show_deck() -> void:
 		pl_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cv.add_child(pl_lab)
 		grid.add_child(chip)
-	v.add_child(_lab("已经露面 %d 张，未见 %d 张。对手的暗牌看不见，算在「未见」里。" % [seen_n, 36 - seen_n], _fs(12), C_INK2, true))
+	v.add_child(_lab_c("已经露面 %d 张，未见 %d 张" % [seen_n, 36 - seen_n], _fs(12), C_INK2, true))
 	v.add_child(grid)
 	_modal("牌库（36 张）", v, [{"t": "关闭", "fn": _close_modal.bind(true), "cls": "primary"}])
 
@@ -1515,25 +1572,24 @@ func _show_history() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(4))
 	if h.is_empty():
-		v.add_child(_lab("这一局还没有任何记录。", _fs(12), C_DIM))
+		v.add_child(_lab_c("这一局还没有任何记录。", _fs(12), C_DIM))
 	else:
-		v.add_child(_lab("每条记录都写明了当事人当时看得到什么，以及他为什么这么打。", _fs(11), C_DIM, true))
 		var cur := -1
 		for e in h:
 			if int(e["round"]) != cur:
 				cur = int(e["round"])
-				v.add_child(_lab("第 %d 回合 · %s" % [cur, "🌙 朔段" if e["phase"] == "朔" else "🌕 望段"], _fs(13), C_GOLD2))
+				v.add_child(_lab_c("第 %d 回合 · %s" % [cur, "朔段" if e["phase"] == "朔" else "望段"], _fs(13), C_GOLD2))
 			if e["kind"] == "deal":
-				v.add_child(_lab("📜 " + str(e["text"]), _fs(12), C_INK, true))
-				v.add_child(_lab(str(e["detail"]), _fs(11), C_INK2, true))
+				v.add_child(_lab_c(str(e["text"]), _fs(12), C_INK, true))
+				v.add_child(_lab_c(str(e["detail"]), _fs(11), C_INK2, true))
 			elif e["kind"] == "action":
-				v.add_child(_lab(str(e["who"]) + "　" + str(e["action"]), _fs(12), C_INK, true))
+				v.add_child(_lab_c(str(e["who"]) + "　" + str(e["action"]), _fs(12), C_INK, true))
 				if str(e.get("why", "")) != "":
-					v.add_child(_lab("💭 " + str(e["why"]), _fs(11), C_GOLD2, true))
-				v.add_child(_lab("👁 " + str(e.get("view", "")), _fs(11), C_DIM, true))
+					v.add_child(_lab_c("想法：" + str(e["why"]), _fs(11), C_GOLD2, true))
+				v.add_child(_lab_c("所见：" + str(e.get("view", "")), _fs(11), C_DIM, true))
 			elif e["kind"] == "result":
-				v.add_child(_lab("🏁 " + str(e["text"]), _fs(12), C_INK, true))
-				v.add_child(_lab(str(e["detail"]), _fs(11), C_INK2, true))
+				v.add_child(_lab_c(str(e["text"]), _fs(12), C_INK, true))
+				v.add_child(_lab_c(str(e["detail"]), _fs(11), C_INK2, true))
 	_modal("牌局记录", v, [{"t": "关闭", "fn": _close_modal.bind(true), "cls": "primary"}])
 
 
@@ -1552,10 +1608,9 @@ func _show_comic(idx: int) -> void:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(tr)
 	var caps := ["壹 · 立局", "贰 · 比形", "叁 · 满月", "肆 · 绝杀"]
-	var cap := _lab("%s　·　%d / 4" % [caps[_comic_idx], _comic_idx + 1], _fs(12), C_GOLD2)
-	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var cap := _lab_c("%s　·　%d / 4" % [caps[_comic_idx], _comic_idx + 1], _fs(12), C_GOLD2)
 	v.add_child(cap)
-	var btns: Array = [{"t": "跳过", "fn": _do_comic_done, "cls": "ghost"}]
+	var btns: Array = [{"t": "跳过", "fn": _do_comic_done, "cls": "ghost", "hidden": true}]
 	if _comic_idx > 0:
 		btns.append({"t": "上一页", "fn": _show_comic.bind(_comic_idx - 1), "cls": "normal"})
 	btns.append({"t": "看完，入局" if _comic_idx == 3 else "下一页", "fn": (_do_comic_done if _comic_idx == 3 else _show_comic.bind(_comic_idx + 1)), "cls": "primary"})
@@ -1620,9 +1675,10 @@ func _rogue_jokers_panel() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(4))
 	p.add_child(v)
-	var t := _lab("节令牌 %d / %d　·　点令牌可卖出" % [R["jokers"].size(), int(R["jokerMax"])], _fs(11), C_INK2)
+	var t := _lab_c("节令牌 %d / %d" % [R["jokers"].size(), int(R["jokerMax"])], _fs(11), C_INK2)
 	v.add_child(t)
 	var flow := HFlowContainer.new()
+	flow.alignment = FlowContainer.ALIGNMENT_CENTER
 	flow.add_theme_constant_override("h_separation", _fs(5))
 	flow.add_theme_constant_override("v_separation", _fs(5))
 	for i in range(int(R["jokerMax"])):
@@ -1637,9 +1693,9 @@ func _rogue_jokers_panel() -> Control:
 			tv.add_theme_constant_override("separation", 0)
 			tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			tile.add_child(tv)
-			var nm := _lab("%s · %s" % [str(d["n"]), str(d["s"])], _fs(11 if _compact else 12), col if int(d["r"]) >= 2 else C_INK)
+			var nm := _lab_c("%s · %s" % [str(d["n"]), str(d["s"])], _fs(11 if _compact else 12), col if int(d["r"]) >= 2 else C_INK)
 			tv.add_child(nm)
-			var tl := _lab(str(d["text"]), _fs(10), C_INK2, true)
+			var tl := _lab_c(str(d["text"]), _fs(10), C_INK2, true)
 			tl.custom_minimum_size = Vector2(_fs(112 if _compact else 138), 0)
 			tv.add_child(tl)
 			var idx := i
@@ -1651,18 +1707,18 @@ func _rogue_jokers_panel() -> Control:
 			var tile := PanelContainer.new()
 			tile.add_theme_stylebox_override("panel", _sb(Color("#f4efe2"), C_LINE, 1.2, 9, 8, 4))
 			tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var el := _lab("空", _fs(11), C_DIM)
+			var el := _lab_c("空", _fs(11), C_DIM)
 			el.custom_minimum_size = Vector2(_fs(44), _fs(28))
-			el.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			el.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			tile.add_child(el)
 			flow.add_child(tile)
 	v.add_child(flow)
 	if R["relics"].size() > 0:
 		var rf := HFlowContainer.new()
+		rf.alignment = FlowContainer.ALIGNMENT_CENTER
 		rf.add_theme_constant_override("h_separation", _fs(5))
 		rf.add_theme_constant_override("v_separation", _fs(4))
-		var rl := _lab("遗物", _fs(11), C_DIM)
+		var rl := _lab_c("遗物", _fs(11), C_DIM)
 		rl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		rf.add_child(rl)
 		for r in R["relics"]:
@@ -1693,7 +1749,7 @@ func _rogue_preview_text() -> String:
 	var B: Dictionary = Rogue.B
 	var sel: Array = B["sel"]
 	if sel.is_empty():
-		return "点选 1–5 张手牌，这里会预览得分；能凑出的牌型会一起算分。"
+		return "点选 1–5 张手牌预览得分"
 	var ids: Array = sel.duplicate()
 	ids.sort()
 	var played: Array = []
@@ -1721,14 +1777,16 @@ func _rogue_result_panel() -> Control:
 		var r: Dictionary = res
 		var hands_txt: String = " · ".join(r["hands"]) if r["hands"].size() > 0 else "散牌"
 		var h := HFlowContainer.new()
+		h.alignment = FlowContainer.ALIGNMENT_CENTER
 		h.add_theme_constant_override("h_separation", _fs(8))
 		h.add_theme_constant_override("v_separation", _fs(2))
-		var hl := _lab(hands_txt, _fs(13), C_GOLD2)
+		var hl := _lab_c(hands_txt, _fs(13), C_GOLD2)
 		h.add_child(hl)
-		h.add_child(_lab("底分 %s × 倍率 %s%s = %s" % [Rogue.nfmt(int(r["chips"])), Rogue.fmt_mult(float(r["mult"])),
+		h.add_child(_lab_c("底分 %s × 倍率 %s%s = %s" % [Rogue.nfmt(int(r["chips"])), Rogue.fmt_mult(float(r["mult"])),
 			(" × 令牌倍率 " + Rogue.fmt_mult(float(r["xmult"]))) if float(r["xmult"]) != 1.0 else "", Rogue.nfmt(int(r["score"]))], _fs(13), C_INK))
 		v.add_child(h)
 		var tags := HFlowContainer.new()
+		tags.alignment = FlowContainer.ALIGNMENT_CENTER
 		tags.add_theme_constant_override("h_separation", _fs(4))
 		tags.add_theme_constant_override("v_separation", _fs(3))
 		var shown := 0
@@ -1759,7 +1817,7 @@ func _rogue_result_panel() -> Control:
 		if shown > 0:
 			v.add_child(tags)
 	if Rogue.last_msg != "":
-		v.add_child(_lab(Rogue.last_msg, _fs(11), C_DIM, true))
+		v.add_child(_lab_c(Rogue.last_msg, _fs(11), C_DIM, true))
 	return p
 
 
@@ -1795,20 +1853,22 @@ func _build_rogue() -> void:
 	col.add_theme_constant_override("separation", sep)
 	_content.add_child(col)
 
-	# --- 顶栏 ---
+	# --- 顶栏（居中；战报 / 规则 / 音乐折进「更多」；手牌只留底部操作栏一个入口） ---
 	var top := HFlowContainer.new()
+	top.alignment = FlowContainer.ALIGNMENT_CENTER
 	top.add_theme_constant_override("h_separation", _fs(6))
 	top.add_theme_constant_override("v_separation", _fs(4))
 	var b_h := _fs(26 if _compact else 30)
 	var b_fs := _fs(11 if _compact else 13)
-	var title := _lab(("每日挑战 · 衍时纪" if bool(R.get("daily", false)) else "无尽 · 衍时纪"), _fs(13 if _compact else 15), C_INK)
+	var title := _lab_c(("每日挑战 · 衍时纪" if bool(R.get("daily", false)) else "无尽 · 衍时纪"), _fs(13 if _compact else 15), C_INK)
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(title)
-	top.add_child(_btn(_music_label(), _on_music_cycle, "normal", b_fs, b_h))
-	top.add_child(_btn("手牌", _show_rogue_cards, "normal", b_fs, b_h))
-	top.add_child(_btn("战报", _show_reports, "normal", b_fs, b_h))
-	top.add_child(_btn("规则", _show_rogue_rules, "normal", b_fs, b_h))
+	top.add_child(_btn("收起" if _rogue_more else "更多 ⋯", _toggle_rogue_more, "ghost", b_fs, b_h))
 	top.add_child(_btn("退出", _on_rogue_quit, "ghost", b_fs, b_h))
+	if _rogue_more:
+		top.add_child(_btn("战报", _show_reports, "normal", b_fs, b_h))
+		top.add_child(_btn("规则", _show_rogue_rules, "normal", b_fs, b_h))
+		top.add_child(_btn(_music_label(), _on_music_cycle, "normal", b_fs, b_h))
 	col.add_child(top)
 
 	# 紧凑横屏（手机横握）：中间信息区放进可上下拖动的滚动区
@@ -1830,6 +1890,7 @@ func _build_rogue() -> void:
 
 	# --- HUD ---
 	var hud := HFlowContainer.new()
+	hud.alignment = FlowContainer.ALIGNMENT_CENTER
 	hud.add_theme_constant_override("h_separation", _fs(5))
 	hud.add_theme_constant_override("v_separation", _fs(4))
 	var tier_txt := "第 %d 大轮%s" % [int(R["tier"]) + 1, (" / %d" % RogueDefs.BASE_TIERS) if int(R["tier"]) < RogueDefs.BASE_TIERS else " · 无尽"]
@@ -1854,7 +1915,7 @@ func _build_rogue() -> void:
 	if not B.is_empty():
 		mid_box.add_child(_rogue_hand_row())
 		var pv := _panel(Color("#fffbf0"), Color("#e6d9b8"), 10, 6)
-		pv.add_child(_lab(_rogue_preview_text(), _fs(12), C_INK2, true))
+		pv.add_child(_lab_c(_rogue_preview_text(), _fs(12), C_INK2, true))
 		mid_box.add_child(pv)
 		mid_box.add_child(_rogue_result_panel())
 
@@ -1880,42 +1941,42 @@ func _rogue_pending_modal() -> void:
 			var b := int(info["b"])
 			var v := VBoxContainer.new()
 			v.add_theme_constant_override("separation", _fs(6))
-			v.add_child(_lab("目标分 %s　·　%s" % [Rogue.nfmt(int(info["target"])), str(RogueDefs.BLIND_SUB[b])], _fs(15), C_INK, true))
+			v.add_child(_lab_c("目标分 %s　·　%s" % [Rogue.nfmt(int(info["target"])), str(RogueDefs.BLIND_SUB[b])], _fs(15), C_INK, true))
 			if b == 2:
 				var neg: Dictionary = info["neg"]
-				v.add_child(_lab("劫 · %s：%s" % [str(neg["n"]), str(neg["text"])], _fs(13), C_BAD, true))
+				v.add_child(_lab_c("劫 · %s：%s" % [str(neg["n"]), str(neg["text"])], _fs(13), C_BAD, true))
 			else:
-				v.add_child(_lab("通过后发 %d 金币，可以进商店购物。" % int(info["coin"]), _fs(11), C_DIM, true))
+				v.add_child(_lab_c("过关 +%d 金币，进商店购物" % int(info["coin"]), _fs(11), C_DIM, true))
 			if bool(R.get("daily", false)) and R.has("dailyPos") and R.has("dailyNeg"):
-				v.add_child(_lab("今日条件　天时 · %s：%s　｜　天罚 · %s：%s" % [str(R["dailyPos"]["id"]), str(R["dailyPos"]["text"]), str(R["dailyNeg"]["id"]), str(R["dailyNeg"]["text"])], _fs(11), C_GOLD2, true))
+				v.add_child(_lab_c("天时 · %s：%s　｜　天罚 · %s：%s" % [str(R["dailyPos"]["id"]), str(R["dailyPos"]["text"]), str(R["dailyNeg"]["id"]), str(R["dailyNeg"]["text"])], _fs(11), C_GOLD2, true))
 			var btns: Array = [{"t": "开始这一关", "fn": _on_rogue_begin_blind, "cls": "primary"}]
 			if b != 2:
-				btns.append({"t": "跳过（不要金币，换 1 个符箓）", "fn": _on_rogue_skip, "cls": "ghost"})
+				btns.append({"t": "跳过 · 换 1 符箓", "fn": _on_rogue_skip, "cls": "ghost"})
 			_modal("第 %d 大轮 · %s" % [t + 1, str(RogueDefs.BLIND_NAME[b])], v, btns)
 
 		"skip_reward":
 			var tl: Dictionary = p["t"]
 			var v := VBoxContainer.new()
 			v.add_theme_constant_override("separation", _fs(6))
-			v.add_child(_lab("你绕过了这一关，没有金币入账，但从时间缝里摸到一张符箓：", _fs(13), C_INK2, true))
-			v.add_child(_lab("%s · %s" % [str(tl["n"]), str(tl["s"])], _fs(16), C_GOLD2))
-			v.add_child(_lab(str(tl["text"]), _fs(13), C_INK, true))
+			v.add_child(_lab_c("绕过这一关：没有金币，换到一张符箓", _fs(12), C_INK2, true))
+			v.add_child(_lab_c("%s · %s" % [str(tl["n"]), str(tl["s"])], _fs(16), C_GOLD2))
+			v.add_child(_lab_c(str(tl["text"]), _fs(13), C_INK, true))
 			_modal("跳过 " + str(p.get("skipped_name", "")), v, [
 				{"t": "用掉它", "fn": _on_rogue_skip_use, "cls": "primary"},
-				{"t": "收着（换成 8 金币）", "fn": _on_rogue_skip_coins, "cls": "ghost"}
+				{"t": "换成 8 金币", "fn": _on_rogue_skip_coins, "cls": "ghost"}
 			])
 
 		"clear_result":
 			var passed_name: String = str(RogueDefs.BLIND_NAME[maxi(0, int(R["blind"]) - 1)])
 			var v := VBoxContainer.new()
 			v.add_theme_constant_override("separation", _fs(4))
-			v.add_child(_lab("本关得分 %s / 目标 %s" % [Rogue.nfmt(int(B["score"])), Rogue.nfmt(int(B["target"]))], _fs(14), C_INK, true))
-			v.add_child(_lab("通关金币 +%d" % int(p.get("base", 0)), _fs(12), C_INK2))
+			v.add_child(_lab_c("本关得分 %s / 目标 %s" % [Rogue.nfmt(int(B["score"])), Rogue.nfmt(int(B["target"]))], _fs(14), C_INK, true))
+			v.add_child(_lab_c("通关金币 +%d" % int(p.get("base", 0)), _fs(12), C_INK2))
 			if int(p.get("bonus", 0)) > 0:
-				v.add_child(_lab("节令牌与遗物 +%d" % int(p["bonus"]), _fs(12), C_INK2))
-			v.add_child(_lab("利息（每 5 金币 +1，上限 %d）+%d" % [Rogue.interest_cap(), int(p.get("interest", 0))], _fs(12), C_INK2, true))
-			v.add_child(_lab("超额奖励 +%d" % int(p.get("over", 0)), _fs(12), C_INK2))
-			v.add_child(_lab("共得 %d 金币　·　现有 %d" % [int(p.get("total", 0)), int(R["coins"])], _fs(14), C_GOLD2, true))
+				v.add_child(_lab_c("节令牌与遗物 +%d" % int(p["bonus"]), _fs(12), C_INK2))
+			v.add_child(_lab_c("利息（每 5 金币 +1，上限 %d）+%d" % [Rogue.interest_cap(), int(p.get("interest", 0))], _fs(12), C_INK2, true))
+			v.add_child(_lab_c("超额奖励 +%d" % int(p.get("over", 0)), _fs(12), C_INK2))
+			v.add_child(_lab_c("共得 %d 金币　·　现有 %d" % [int(p.get("total", 0)), int(R["coins"])], _fs(14), C_GOLD2, true))
 			_modal("第 %d 大轮 · %s 通过" % [int(R["tier"]) + 1, passed_name], v,
 				[{"t": "进入商店", "fn": _on_rogue_open_shop, "cls": "primary"}])
 
@@ -1923,10 +1984,10 @@ func _rogue_pending_modal() -> void:
 			var base_cleared: bool = bool(p.get("base_cleared", false))
 			var v := VBoxContainer.new()
 			v.add_theme_constant_override("separation", _fs(6))
-			v.add_child(_lab(("你走完了基础 24 关。现在可以收手结算，或者踏入无尽——之后目标分按指数继续加码，不再封顶。" if base_cleared else "这一轮的劫破了。见好就收，还是继续加注冲更高的大轮？"), _fs(13), C_INK2, true))
-			v.add_child(_lab("已过 %d 关，抵达第 %d 大轮" % [int(R["blindsCleared"]), int(R["tier"]) + 1], _fs(12), C_INK, true))
-			v.add_child(_lab("累计得分 %s，剩余金币 %d" % [Rogue.nfmt(int(R["totalScore"])), int(R["coins"])], _fs(12), C_INK, true))
-			v.add_child(_lab("收手就按当前进度结算；继续则带着现有构筑冲更难的一轮，失败就前功尽弃。", _fs(11), C_DIM, true))
+			v.add_child(_lab_c(("基础 24 关已全通。可以收手结算，或踏入无尽。" if base_cleared else "这一轮的劫破了。见好就收，还是继续加注？"), _fs(13), C_INK2, true))
+			v.add_child(_lab_c("已过 %d 关，抵达第 %d 大轮" % [int(R["blindsCleared"]), int(R["tier"]) + 1], _fs(12), C_INK, true))
+			v.add_child(_lab_c("累计得分 %s，剩余金币 %d" % [Rogue.nfmt(int(R["totalScore"])), int(R["coins"])], _fs(12), C_INK, true))
+			v.add_child(_lab_c("继续失败则本局结束。", _fs(11), C_DIM, true))
 			_modal(("破局 · 24 关全通" if base_cleared else "第 %d 大轮 · 劫已破" % (int(R["tier"]) + 1)), v, [
 				{"t": "收手结算", "fn": _on_rogue_cashout, "cls": "primary"},
 				{"t": "踏入无尽" if base_cleared else "继续加注", "fn": _on_rogue_continue, "cls": "normal"}
@@ -1936,7 +1997,7 @@ func _rogue_pending_modal() -> void:
 			var opts: Array = p["options"]
 			var v := VBoxContainer.new()
 			v.add_theme_constant_override("separation", _fs(6))
-			v.add_child(_lab("遗物是全局被动，最多同时带 4 件。", _fs(11), C_DIM, true))
+			v.add_child(_lab_c("遗物为全局被动，最多 4 件", _fs(11), C_DIM, true))
 			var btns: Array = []
 			for i in range(opts.size()):
 				var r: Dictionary = opts[i]
@@ -1947,8 +2008,7 @@ func _rogue_pending_modal() -> void:
 		"tier_done":
 			var v := VBoxContainer.new()
 			v.add_theme_constant_override("separation", _fs(6))
-			v.add_child(_lab("整轮的三关都过了。进入下一轮之前，先到商店把金币花一花。", _fs(13), C_INK2, true))
-			v.add_child(_lab("下一轮的目标分会整体抬高，记得用金币升级节令牌。", _fs(11), C_DIM, true))
+			v.add_child(_lab_c("本轮三关已通过，去商店花掉金币吧。", _fs(13), C_INK2, true))
 			_modal("第 %d 大轮走完" % (int(R["tier"]) + 1), v, [{"t": "进入商店", "fn": _on_rogue_enter_shop, "cls": "primary"}])
 
 		"shop":
@@ -1971,8 +2031,7 @@ func _show_rogue_end(p: Dictionary) -> void:
 	var blinds_n := int(R["blindsCleared"])
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(5))
-	v.add_child(_lab(str(p.get("head", "")), _fs(17), C_GOOD if win else C_BAD, true))
-	v.add_child(_lab(str(p.get("body1", "")), _fs(13), C_INK2, true))
+	v.add_child(_lab_c(str(p.get("body1", "")), _fs(13), C_INK2, true))
 	var lines: Array = [
 		"抵达 第 %d 大轮 · %s" % [tier_i, str(RogueDefs.BLIND_NAME[int(R["blind"])])],
 		"累计得分 %s，单次最高 %s" % [Rogue.nfmt(int(R["totalScore"])), Rogue.nfmt(int(R["bestPlay"]))],
@@ -1980,21 +2039,21 @@ func _show_rogue_end(p: Dictionary) -> void:
 		"通过关卡 %d%s" % [blinds_n, ("（基础 24 关 + 无尽 %d 关）" % maxi(0, blinds_n - 24)) if win else ""]
 	]
 	for s in lines:
-		v.add_child(_lab(s, _fs(13), C_INK, true))
+		v.add_child(_lab_c(s, _fs(13), C_INK, true))
 	if R["bestHand"] != null and R["bestHand"] is Dictionary:
 		var bh: Dictionary = R["bestHand"]
 		var hs: Array = bh.get("hands", [])
 		var cn: Array = []
 		for c in bh.get("cards", []):
 			cn.append(str(c.get("name", "")))
-		v.add_child(_lab("最得意的一手：%s　%s" % [" · ".join(hs) if hs.size() > 0 else "散牌", "、".join(cn)], _fs(11), C_GOLD2, true))
-	v.add_child(_lab("成绩按「抵达大轮 × 1000 + 剩余金币」计入" + ("每日挑战榜" if bool(R.get("daily", false)) else "无尽榜") + "。", _fs(11), C_DIM, true))
+		v.add_child(_lab_c("最得意的一手：%s　%s" % [" · ".join(hs) if hs.size() > 0 else "散牌", "、".join(cn)], _fs(11), C_GOLD2, true))
+	v.add_child(_lab_c("成绩计入" + ("每日挑战榜" if bool(R.get("daily", false)) else "无尽榜"), _fs(11), C_DIM, true))
 	_modal(str(p.get("head", "")), v, [
 		{"t": "再来一局", "fn": _on_rogue_again, "cls": "primary"},
-		{"t": "复制战绩", "fn": _on_rogue_copy_summary, "cls": "normal"},
-		{"t": "战报 · 复盘", "fn": _on_rogue_last_replay, "cls": "normal"},
-		{"t": "复制挑战链接", "fn": _on_rogue_copy_link, "cls": "normal"},
-		{"t": "返回菜单", "fn": _on_rogue_quit, "cls": "ghost"}
+		{"t": "返回菜单", "fn": _on_rogue_quit, "cls": "ghost"},
+		{"t": "战报 · 复盘", "fn": _on_rogue_last_replay, "cls": "normal", "hidden": true},
+		{"t": "复制战绩", "fn": _on_rogue_copy_summary, "cls": "normal", "hidden": true},
+		{"t": "复制挑战链接", "fn": _on_rogue_copy_link, "cls": "normal", "hidden": true}
 	])
 
 
@@ -2140,26 +2199,28 @@ func _rogue_item(title: String, badge: String, desc: String, footer: String, aff
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(v)
 	var head := HFlowContainer.new()
+	head.alignment = FlowContainer.ALIGNMENT_CENTER
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_theme_constant_override("h_separation", _fs(5))
 	head.add_theme_constant_override("v_separation", _fs(2))
-	head.add_child(_lab(title, _fs(12), C_INK))
+	head.add_child(_lab_c(title, _fs(12), C_INK))
 	if badge != "":
 		head.add_child(_chip(badge, C_GOLD_SOFT, Color("#d9b95f"), C_GOLD2))
 	v.add_child(head)
 	if desc != "":
-		var dl := _lab(desc, _fs(10), C_INK2, true)
+		var dl := _lab_c(desc, _fs(10), C_INK2, true)
 		dl.custom_minimum_size = Vector2(w, 0)
 		v.add_child(dl)
 	if footer != "":
-		v.add_child(_lab(footer, _fs(11), C_GOLD2 if afford else C_BAD))
+		v.add_child(_lab_c(footer, _fs(11), C_GOLD2 if afford else C_BAD))
 	p.custom_minimum_size = Vector2(w, 0)
 	return p
 
 
 func _shop_section(parent: VBoxContainer, title: String, items: Array) -> void:
-	parent.add_child(_lab(title, _fs(12), C_GOLD2))
+	parent.add_child(_lab_c(title, _fs(12), C_GOLD2))
 	var flow := HFlowContainer.new()
+	flow.alignment = FlowContainer.ALIGNMENT_CENTER
 	flow.add_theme_constant_override("h_separation", _fs(6))
 	flow.add_theme_constant_override("v_separation", _fs(6))
 	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2173,7 +2234,7 @@ func _build_shop_body() -> Control:
 	var SH: Dictionary = Rogue.SHOP
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", _fs(8))
-	v.add_child(_lab("金币 %d　·　节令牌 %d / %d　·　每关出牌 %d 次　·　弃牌 %d 次　·　手牌 %d 张" % [
+	v.add_child(_lab_c("金币 %d　·　令牌 %d / %d　·　出 %d　弃 %d　·　手牌 %d" % [
 		int(R["coins"]), R["jokers"].size(), int(R["jokerMax"]), int(R["playsMax"]), int(R["discardsMax"]), int(R["handMax"])], _fs(11), C_INK2, true))
 
 	var its: Array = []
@@ -2229,7 +2290,7 @@ func _build_shop_body() -> Control:
 		var sell: int = int(RogueDefs.RARITY[int(jd["r"])]["sell"])
 		its.append(_rogue_item("%s · %s" % [str(jd["n"]), str(jd["s"])], str(RogueDefs.RARITY[int(jd["r"])]["n"]), str(jd["text"]),
 			"卖出 +%d" % sell, true, _on_shop_sell_joker.bind(i)))
-	_shop_section(v, "手上的节令牌（点一下卖掉）", its)
+	_shop_section(v, "手上的节令牌", its)
 	return v
 
 
@@ -2261,6 +2322,7 @@ func _on_shop_sell_joker(i: int) -> void:
 # ---------- 手牌 / 牌堆 查看 ----------
 func _chip_flow(cards: Array) -> Control:
 	var f := HFlowContainer.new()
+	f.alignment = FlowContainer.ALIGNMENT_CENTER
 	f.add_theme_constant_override("h_separation", _fs(4))
 	f.add_theme_constant_override("v_separation", _fs(4))
 	f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2456,9 +2518,10 @@ func _show_achievements() -> void:
 	v.add_theme_constant_override("separation", _fs(5))
 	v.add_child(_lab("已解锁 %d / %d　·　成长分 %d" % [Ach.count(), Ach.LIST.size(), Ach.growth_score()], _fs(13), C_GOLD2, true))
 	var st: Dictionary = Ach.stats
-	v.add_child(_lab("对局 %d　·　赢下回合 %d　·　最高金币 %d　·　赌命成功 %d　·　出千 %d　·　爆点 %d　·　最佳牌型分 %d" % [
-		int(st.get("games", 0)), int(st.get("roundsWon", 0)), int(st.get("bestCoins", 0)), int(st.get("lifeWins", 0)),
-		int(st.get("cheats", 0)), int(st.get("busts", 0)), int(st.get("bestScore", 0))], _fs(11), C_DIM, true))
+	v.add_child(_lab("对局 %d　·　赢下回合 %d　·　最高金币 %d" % [
+		int(st.get("games", 0)), int(st.get("roundsWon", 0)), int(st.get("bestCoins", 0))], _fs(11), C_DIM, true))
+	v.add_child(_lab("赌命 %d　·　出千 %d　·　爆点 %d　·　最佳牌型分 %d" % [
+		int(st.get("lifeWins", 0)), int(st.get("cheats", 0)), int(st.get("busts", 0)), int(st.get("bestScore", 0))], _fs(11), C_DIM, true))
 	if Ach.follow_gift_on():
 		v.add_child(_lab("关注回馈已领取：限定节令牌「观天」已加入商店牌池。", _fs(11), C_GOOD, true))
 	for a in Ach.LIST:
@@ -2488,7 +2551,7 @@ func _show_reports() -> void:
 	if runs.is_empty():
 		v.add_child(_lab("还没有战报。打完一局「衍时纪」后，这里会留下逐手记录。", _fs(12), C_DIM, true))
 	else:
-		v.add_child(_lab("最近 %d 局（保留最近 6 局；每一步都是当时的快照，不重跑引擎）" % runs.size(), _fs(11), C_DIM, true))
+		v.add_child(_lab("最近 %d 局 · 每一步都是当时的快照" % runs.size(), _fs(11), C_DIM, true))
 		for run in runs:
 			if not (run is Dictionary):
 				continue

@@ -71,6 +71,13 @@ Evolsola/
   → 宋体牌名（落绶带）/ 左上季序角标 / 右上明暗角标 / 底部铭牌（非经典显示 `数字·数字`，经典显示中文日期）。
   牌面比例 2:3：桌面 92×138（小 68×102），手机紧凑 78×117（小 56×84）。
 
+- 界面排版：正文与按钮文字统一居中（`_lab()` 默认 `HORIZONTAL_ALIGNMENT_CENTER`，`_btn()` 居中；
+  HFlow 容器一律 `ALIGNMENT_CENTER`）。低频入口折叠进「更多 ⋯」：菜单顶栏（故事 / 成就 / 战报 / 音乐）、
+  牌桌顶栏（记录 / 规则 / 音乐）、衍时纪顶栏（战报 / 规则 / 音乐，手牌只留底部操作栏入口）、
+  弹窗底栏（摊牌的回看/牌库、终局与结算的复制/复盘、漫画的跳过）——`_modal` 的按钮字典标 `"hidden": true`
+  即折进底栏「更多 ⋯」，UITest 用 `_reveal_btn()` 先展开再点。文案做了精简（顶栏不重复 HUD 的规则与执庄、
+  商店摘要压缩到一行、成就统计拆两行、战报说明去掉重复句）。
+
 ## 单一真源与规则等价
 
 - 数据与规则数值来自 HTML 原版：`node tools/export_data.js` 重新导出 `data/game_data.json`。
@@ -87,7 +94,7 @@ Evolsola/
 python <skill>/scripts/godot_lint.py Evolsola                 # 0 errors / 0 warnings
 godot --headless --path Evolsola res://scenes/Selftest.tscn   # SELFTEST OK: checks=194
 godot --headless --path Evolsola res://scenes/Parity.tscn     # PARITY OK: cases=18
-godot --headless --path Evolsola res://scenes/UITest.tscn     # UI SMOKE TEST PASS: checks=1343
+godot --headless --path Evolsola res://scenes/UITest.tscn     # UI SMOKE TEST PASS: checks=1364
 node Evolsola/tools/web_check.mjs                             # 真实 Chrome 无头：启动 + 安全区对照（4 checks）
 node Evolsola/tools/web_app_check.mjs                         # 模拟 B 站 App 容器（980 宽 iframe / 底部被占 / 非沉浸 safeArea.top=0）：16 checks
 ```

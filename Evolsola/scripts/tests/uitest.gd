@@ -162,8 +162,33 @@ func _click_control(c: Control) -> bool:
 	return true
 
 
-func _click_btn(text: String, exact: bool = true) -> bool:
+func _find_more() -> Button:
+	if app._modal_root != null and is_instance_valid(app._modal_root):
+		for b in _modal_buttons():
+			if str((b as Button).text).begins_with("更多"):
+				return b as Button
+		return null
+	for b in _buttons():
+		if str((b as Button).text).begins_with("更多"):
+			return b as Button
+	return null
+
+
+## 找按钮；被折进「更多 ⋯」时先展开再取
+func _reveal_btn(text: String, exact: bool = true) -> Button:
 	var b := _find_btn(text, exact)
+	if b != null:
+		return b
+	var m := _find_more()
+	if m == null:
+		return null
+	await _click_control(m)
+	await _frames(2)
+	return _find_btn(text, exact)
+
+
+func _click_btn(text: String, exact: bool = true) -> bool:
+	var b: Button = await _reveal_btn(text, exact)
 	if b == null:
 		_ok(false, "button not found: [" + text + "] exact=" + str(exact))
 		return false
@@ -422,7 +447,8 @@ func _test_menu_desktop() -> void:
 	_ok(app._logical == Vector2(1280, 800), "桌面逻辑分辨率 1280×800 (got %s)" % str(app._logical))
 	_ok(app._compact == false, "桌面不是紧凑模式")
 	_ok(app._top_inset == 0.0, "桌面无宿主悬浮框 → 安全区 0")
-	_ok(_has_btn("进 入") and _has_btn("规则") and _has_btn("故事"), "菜单：进入 / 规则 / 故事 按钮")
+	_ok(_has_btn("进 入") and _has_btn("规则") and _has_btn("更多", false), "菜单：进入 / 规则 / 更多 按钮")
+	_ok(not _has_btn("故事") and not _has_btn("战报"), "菜单：低频入口默认折叠")
 	_ok(_has_btn("2") and _has_btn("3") and _has_btn("4") and _has_btn("5"), "菜单：人数 2–5 按钮")
 	_ok(_find_label("经典 · 朔望月") != null and _find_label("进阶 · 朔望月") != null and _find_label("无尽 · 衍时纪") != null, "菜单：三张模式卡")
 	_check_layout("menu desktop", 0.0)
@@ -436,7 +462,10 @@ func _test_menu_desktop() -> void:
 	await _frames(2)
 	_ok(app._modal_root == null, "规则弹窗关闭")
 
-	# 故事弹窗：下一页 / 跳过
+	# 故事弹窗：更多 → 故事，下一页 / 跳过
+	await _click_btn("更多", false)
+	await _frames(2)
+	_ok(_has_btn("故事") and _has_btn("成就") and _has_btn("战报"), "更多 展开：故事 / 成就 / 战报")
 	await _click_btn("故事")
 	await _frames(2)
 	_ok(_modal_title() == "朔望月 · 缘起", "故事弹窗标题 (got %s)" % _modal_title())
@@ -450,9 +479,10 @@ func _test_menu_desktop() -> void:
 
 	# 音乐循环
 	var m0 := int(Data.CFG.get("music", 0))
-	await _click_btn("♪", false)
+	await _click_btn("音乐：", false)
 	await _frames(2)
 	_ok(int(Data.CFG.get("music", 0)) == (m0 + 1) % 3, "音乐按钮切换 ( %d -> %d )" % [m0, int(Data.CFG.get("music", 0))])
+	_ok(_find_btn("音乐：" + app.MUSIC_NAMES[(m0 + 1) % 3], false) != null, "音乐按钮文字随状态变化")
 	Data.CFG["music"] = 0
 
 	# 选模式 / 人数

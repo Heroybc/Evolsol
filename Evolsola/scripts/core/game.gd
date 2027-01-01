@@ -168,8 +168,11 @@ func rule_chip_text() -> String:
 		return "目标：赢下地猴"
 	var t: Array = []
 	var known: Dictionary = S["known"]
-	t.append("🌙 " + (rule_name(known["shuo"]) if known["shuo"] != null else "未揭晓"))
-	t.append("🌕 " + (rule_name(known["wang"]) if known["wang"] != null else "未揭晓"))
+	if known["shuo"] == null and known["wang"] == null:
+		t.append("朔望未揭晓")
+	else:
+		t.append("🌙 " + (rule_name(known["shuo"]) if known["shuo"] != null else "未揭晓"))
+		t.append("🌕 " + (rule_name(known["wang"]) if known["wang"] != null else "未揭晓"))
 	if int(S["dealer"]) == 0:
 		t.append("你执庄")
 	return "　·　".join(t)
